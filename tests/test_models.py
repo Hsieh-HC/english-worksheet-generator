@@ -13,8 +13,8 @@ def test_valid_worksheet():
                 part_of_speech="adj.",
                 chinese_meaning="有韌性的",
                 original_sentence="Humans are surprisingly resilient.",
-                collocations=["resilient to stress"],
                 extra_example="She remained resilient despite the setbacks.",
+                extra_example_zh="她在挫折中依然保持韌性。",
                 cefr_level="B2",
             )
         ],
@@ -46,6 +46,7 @@ def test_invalid_reading_question_count():
                     chinese_meaning="測試",
                     original_sentence="This is a test.",
                     extra_example="Take a test.",
+                    extra_example_zh="參加一次測驗。",
                     cefr_level="A2",
                 )
             ],

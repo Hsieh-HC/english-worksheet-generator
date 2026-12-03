@@ -3,7 +3,7 @@ from pydantic import BaseModel, Field
 
 
 class VocabItem(BaseModel):
-    word: str = Field(..., description="Target English word or phrase.")
+    word: str = Field(..., description="Target English word (base/lemma form) or phrase.")
     part_of_speech: str = Field(
         ..., description="Part of speech (e.g., n., v., adj., phr.)."
     )
@@ -11,25 +11,28 @@ class VocabItem(BaseModel):
         ..., description="Concise Traditional Chinese meaning for Taiwanese high school students."
     )
     original_sentence: str = Field(
-        ..., description="Exact sentence from the article containing the target word or phrase."
-    )
-    collocations: list[str] = Field(
-        default_factory=list, description="1 to 3 common collocations."
+        ..., description="Full verbatim sentence from the article containing the target word or phrase."
     )
     extra_example: str = Field(
         ..., description="An additional English example sentence suitable for high school level."
     )
+    extra_example_zh: str = Field(
+        ..., description="Natural Traditional Chinese translation of the extra_example."
+    )
     cefr_level: str = Field(
         ..., description="Estimated CEFR level (e.g., B1, B2, C1)."
     )
-
+    gsat_level: Optional[str] = Field(
+        default=None, description="Official Taiwan GSAT level filled deterministically by Python."
+    )
 
 class ReadingQuestion(BaseModel):
     question: str = Field(
         ..., description="Short-answer reading comprehension question in English."
     )
     exact_quote_answer: str = Field(
-        ..., description="Verbatim sentence copied directly from the article without paraphrasing."
+        ...,
+        description="One or more COMPLETE verbatim sentences copied from the article that fully answer the question. Never copy sentence fragments.",
     )
 
 
@@ -38,7 +41,7 @@ class ClozeQuestion(BaseModel):
         ..., description="English fill-in-the-blank sentence using '______' for the blank."
     )
     answer: str = Field(
-        ..., description="The exact target word or phrase that fits the blank."
+        ..., description="The exact target word or phrase that fits the blank grammatically."
     )
 
 

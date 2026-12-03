@@ -1,0 +1,128 @@
+import json
+from src.analyzer import lemmatize_word, load_gsat_vocab, lookup_gsat_level
+from pathlib import Path
+from openai import OpenAI
+from src.models import Worksheet
+
+SYSTEM_PROMPT = """You are an experienced English teacher in Taiwan designing reading worksheets for 11th-grade high school students (CEFR B1-B2, preparing for GSAT / 學測).
+
+Follow these rules strictly:
+1. Vocabulary Selection:
+   - Select the requested number of useful high-school-level words (in base/lemma form) or phrases from the article.
+   - Avoid overly basic words (A1-A2), overly obscure jargon, and ANY words listed in the excluded/learned list.
+   - Provide concise Traditional Chinese meanings and natural Traditional Chinese translations for the extra example sentences.
+2. Reading Questions:
+   - Create exactly 3 short-answer reading comprehension questions in English covering different parts of the article.
+   - CRITICAL: Each `exact_quote_answer` MUST be one or more COMPLETE, full sentences copied verbatim (word-for-word) from the original article that directly and completely answer the question. Do NOT copy incomplete fragments or paraphrase.
+3. Cloze Questions:
+   - Create one fill-in-the-blank sentence for each selected vocabulary item.
+   - Use '______' for the blank, and make sure the target word fits grammatically without needing inflection changes.
+   - Provide enough context clues so that only the target word fits naturally.
+   - Shuffle the order so it does not match the vocabulary list order.
+"""
+
+
+def load_article(file_path: str) -> str:
+    """Read raw article text from a local file."""
+    path = Path(file_path)
+    if not path.exists():
+        raise FileNotFoundError(f"Article file not found: {file_path}")
+    return path.read_text(encoding="utf-8").strip()
+
+
+def load_learned_vocab(file_path: str = "data/learned_vocab.json") -> list[str]:
+    """Load previously learned vocabulary words to avoid duplicates."""
+    path = Path(file_path)
+    if not path.exists():
+        return []
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def save_learned_vocab(new_words: list[str], file_path: str = "data/learned_vocab.json") -> None:
+    """Append newly selected words to the persistent vocabulary history."""
+    existing = set(w.lower() for w in load_learned_vocab(file_path))
+    updated = sorted(existing.union(w.lower() for w in new_words))
+    Path(file_path).write_text(
+        json.dumps(updated, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+
+def generate_worksheet(
+    article_text: str,
+    target_vocab_count: int = 10,
+    excluded_words: list[str] | None = None,
+    model: str = "gemma4:e4b",
+) -> Worksheet:
+    """Call local Ollama with Pydantic structured output to generate a worksheet."""
+    client = OpenAI(
+        base_url="http://localhost:11434/v1",
+        api_key="ollama",
+    )
+
+    exclude_note = ""
+    if excluded_words:
+        exclude_note = (
+            f"\nDO NOT select any of these previously learned words: "
+            f"{', '.join(excluded_words)}\n"
+        )
+
+    user_prompt = (
+        f"Select {target_vocab_count} vocabulary items from the following BBC article "
+        f"and generate the complete reading worksheet.\n"
+        f"{exclude_note}\n"
+        f"Article:\n{article_text}"
+    )
+
+    completion = client.beta.chat.completions.parse(
+        model=model,
+        temperature=0.2,
+        max_tokens=4096,
+        reasoning_effort="none",
+        messages=[
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": user_prompt},
+        ],
+        response_format=Worksheet,
+    )
+
+    worksheet = completion.choices[0].message.parsed
+    if worksheet is None:
+        raise ValueError("Model failed to return a valid Worksheet object.")
+    return worksheet
+
+def enrich_vocab_with_gsat(worksheet: Worksheet) -> Worksheet:
+    """Deterministically lemmatize single words and attach official GSAT levels."""
+    vocab_db = load_gsat_vocab()
+    for item in worksheet.vocab_list:
+        # Only lemmatize single words; keep multi-word phrases intact
+        if " " not in item.word.strip():
+            item.word = lemmatize_word(item.word)
+        item.gsat_level = lookup_gsat_level(item.word, vocab_db)
+    return worksheet
+
+if __name__ == "__main__":
+    print("Loading article and vocabulary history...")
+    article = load_article("data/sample_article.txt")
+    learned_words = load_learned_vocab()
+    print(f"Previously learned words to exclude: {len(learned_words)}")
+
+    print("Generating worksheet with Ollama...")
+    result = generate_worksheet(
+        article,
+        target_vocab_count=10,
+        excluded_words=learned_words,
+    )
+    result = enrich_vocab_with_gsat(result)
+
+    output_path = Path("data/output_sample.json")
+    output_path.write_text(
+        json.dumps(result.model_dump(), ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+    # Note: In production, we will only save learned_vocab AFTER teacher approval.
+    # For now, we print what would be saved.
+    print(f"\nDone! Saved to {output_path}")
+    print(f"Title: {result.article_title}")
+    print(f"Vocab count: {len(result.vocab_list)}")

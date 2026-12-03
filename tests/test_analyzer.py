@@ -1,0 +1,24 @@
+from src.analyzer import lemmatize_word, lookup_gsat_level
+
+SAMPLE_DB = {
+    "characterize": 5,
+    "gauge": 5,
+    "ambitious": 4,
+}
+
+
+def test_lemmatize_ing_form():
+    """Verify that present participles are converted to base form."""
+    assert lemmatize_word("characterising") == "characterise"
+    assert lemmatize_word("gauging") == "gauge"
+
+
+def test_lookup_uk_spelling_matches_us_gsat():
+    """Verify UK spelling (characterising) correctly matches US GSAT entry (characterize)."""
+    assert lookup_gsat_level("characterising", SAMPLE_DB) == "Level 5"
+    assert lookup_gsat_level("ambitious", SAMPLE_DB) == "Level 4"
+
+
+def test_lookup_outside_gsat():
+    """Verify words not in the GSAT list are clearly labeled."""
+    assert lookup_gsat_level("caveat", SAMPLE_DB) == "Outside GSAT (課外補充)"
