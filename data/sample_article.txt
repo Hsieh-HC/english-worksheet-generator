@@ -1,0 +1,49 @@
+The tech that reads the state of our mind from the way we play a video game
+
+Our brains produce different signals depending on whether we're feeling positive or downbeat. Tech being trialled in Japan might be able to gauge it from nothing more than the way our eyes move. 
+I have spent the last hour lying inside a magnetic resonance imaging (MRI) scanner in Japan, having my brain scanned.
+On a screen, I'm shown a series of emotional images. Some are designed to evoke positive feelings – think baby animals and serene sunsets; others are more negative such as depictions of violence or sadness. Researchers here at Japan's National Institutes for Quantum Science and Technology (QST) in Chiba near Tokyo are looking at the patterns of activity in my brain these images produce – and using machine learning to estimate aspects of my psychological response – part of a process the Japanese call "Maemuki". 
+The experiment is one way the team is going in search of something they're calling the "Maemuki effect". This is a collection of psychological traits that create a forward-facing mentality. The hope is that by characterising the Maemuki effect, it could eventually have a range of benefits, from mental health to cognitive performance.
+My MRI results deliver a surprising result. QST group lead Makiko Yamada tells me the analysis suggests I'm less likely than average to view myself positively. I'm aware of my demons – and I love a spot of dark humour – but the idea that traces of this might be detectable in my brain still catches me off guard.
+QST's Brain and Mind Research Group use MRI to investigate what happens in the brain when we think, feel and respond to the world around us. This isn't exactly novel – MRIs have been used to assess mental health for decades – but the way these Japanese researchers are using it is. They're using AI to help drill into the data and find patterns they otherwise might have missed.
+And there's a good reason for doing so. According to a 2025 study, loneliness, depression and anxiety are commonly reported amongst Japanese adults, and the country continues to have a high suicide rate for such a high-income developed nation.
+The researchers hope that better ways of measuring mental wellbeing could one day lead to support tailored to each person.
+The QST's research includes a project called Maemuki.
+
+A physical test for depression
+"Maemuki means forward facing, especially when life is difficult. It doesn't simply mean being happy or positive all the time. It's about overcoming challenges," says Yamada.
+For the team, the central question is: can we develop ways of measuring mental wellbeing using signals from the brain and body, rather than relying only on what people tell us about how they feel? In the UK, for instance, the NHS says there are no physical tests for depression – the main way a GP will tell is by asking questions. 
+"You might say, well, what's wrong with talking to the patients as well?" says Szonya Durant, of the Department of Psychology at Royal Holloway, University of London, who is not involved in the project. One aim may simply be to save time – getting "a quick measure rather than having to do a half an hour interview with people", she suggests.
+Using machine learning, the researchers are comparing the patterns of activity in my brain against large datasets to estimate hidden biases – such as the "superiority illusion", the natural tendency most people have to view themselves positively. A low score for this test is statistically linked with a higher risk for depressive symptoms.
+The researchers can use the same brain data to estimate other characteristics including the availability of dopamine receptors, part of the brain's reward and motivation system.
+Yamada's team has found a correlation between pupil-tracking and better performance
+But there's an important caveat. The machine isn't reading my thoughts or diagnosing my mental health. Most brain-scan studies compare averages: people in one group show more activity in a certain region than people in another. Models like this one instead learn a pattern spread across connections throughout the brain and use it to make a prediction about one new person.
+The answer is a probability with a margin of error, not a direct measurement of my personality or my state of mind. And it is not a medical diagnosis. Such models are part of a growing field worldwide, but the QST team says – in a study not yet peer reviewed – that theirs is the first to predict both a psychological trait and part of the neurological chemistry behind it from a single brain pattern. 
+And that is central to the Maemuki project. Rather than relying on a single brain scan, the researchers ultimately want to combine information from the brain with signals from the rest of the body and our behaviour to build a broader picture of how we respond and adapt to life's challenges – and then use that picture to offer support tailored to each person’s situation.
+The team is already developing a prototype AI platform, called Body2Positive, that estimates a person's mental state from information about their body. It is still being tested for accuracy, but the aim is to turn it into support that fits people’s everyday lives.
+Durant points out that the AI being used in projects like this is still trained on what people report about themselves. "That's still predicting the subjective measure at the end of the day," she says.
+In her view, efforts so far to place individuals on such scales have not been that successful yet, "or maybe not to the degree where you would want to rely on it", she says. "When they say to you, you're below average or above average, how far and with what certainty can they say that?"
+
+Improving performance 
+For my next test as part of the Maemuki project, I sit in front of a computer and stare at a simple cross. It doesn't look much like a mental health experiment.
+There is no questionnaire and no complicated task. Instead, cameras record the tiny movements of my eyes and the size of my pupils – using a technique known as pupillometry and gaze-tracking, which measures nervous system arousal and cognitive effort.
+Combined with machine learning analysis, Yamada's team has found a correlation between pupil-tracking and better performance, and they believe the same measurements could help measure the state of a person's wellbeing or "Maemuki state".
+The wider project has also taken measurements from elite athletes in real competitions. At snowboarding events, the team reports, body and brain signals recorded just before a run were linked to how competitors went on to rank.
+It is an intriguing possibility: that something as simple as where I look, and how my pupils respond, could eventually help gauge my mental state.
+But the researchers aren't stopping at my eyes.
+The final game I experienced is easily the most unusual I've ever played. 
+I'm hooked up to body-tracking systems, put on a treadmill, and told to walk through a virtual forest. 
+Here, the researchers are attempting something even more ambitious. 
+Instead of relying on a single measurement, they combine several signals – including body movement, eye tracking, EEG and heart rate – to produce a predicted Maemuki measure.
+The virtual environment then provides feedback: the audible sound of a Japanese songbird is activated when the system thinks you are feeling positive to let you know you are doing well. 
+On the other hand, an angry-sounding crow starts cawing if the system detects that your mood is heading downhill.
+I'm encouraged to experiment with my behaviour – to change my walking pace, breathing, posture, or attention – to see if a particular intervention brings me to a positive mindset. 
+Yamada tells me there is no single method that universally works so far, as different people respond to different adaptations.
+This is a crucial part of the Maemuki philosophy: the researchers aren't trying to find one recipe for happiness that works for everyone. 
+The project's long-term ambition is to develop technologies that can help develop personalised support. But that's a long way off. The researchers are still working out which signals matter, how reliably they can be measured, and how much they differ from one person to another.
+"AI provides us a very nice tool to discover new things and make sense of all of this amazing data," says Javier Andreu-Perez, who leads the Human-Centred AI lab at the University of Essex in the UK. But he says the real challenge is defining what is being measured. "How do you define a positivity index? How do you define wellbeing? How do you define flow? All of these are very soft concepts. Can you assign it a number?" 
+"They're a very well-established research team, but on this particular theme, it's very ambitious and I'd say it's early stages yet," says Durant. One hope, she says, is that physiological measures could one day lead to "more precise symptom-based interventions rather than diagnosis-based interventions" for conditions such as depression. 
+But there are risks too. "If you could read people's emotions in general, you can think of all kinds of uses for that, nefarious or otherwise." 
+Still, as Yamada says: "If we can measure our mental health like our physical health then we can improve it."
+Importantly, this isn't about making everyone happier. It's about understanding what helps a particular person, in a particular situation, at a particular moment. Someone facing an illness may need something very different from an elite athlete preparing for competition.
+That is why Maemuki is being treated as a complex, changing state – one shaped by the interaction between our minds, bodies, circumstances and behaviour. 
