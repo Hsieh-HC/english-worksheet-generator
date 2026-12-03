@@ -1,8 +1,9 @@
 import json
-from src.analyzer import lemmatize_word, load_gsat_vocab, lookup_gsat_level
 from pathlib import Path
 from openai import OpenAI
 from src.models import Worksheet
+from src.analyzer import lemmatize_word, load_gsat_vocab, lookup_gsat_level
+from src.validator import validate_worksheet
 
 SYSTEM_PROMPT = """You are an experienced English teacher in Taiwan designing reading worksheets for 11th-grade high school students (CEFR B1-B2, preparing for GSAT / 學測).
 
@@ -48,13 +49,24 @@ def save_learned_vocab(new_words: list[str], file_path: str = "data/learned_voca
     )
 
 
+def enrich_vocab_with_gsat(worksheet: Worksheet) -> Worksheet:
+    """Deterministically lemmatize single words and attach official GSAT levels."""
+    vocab_db = load_gsat_vocab()
+    for item in worksheet.vocab_list:
+        if " " not in item.word.strip():
+            item.word = lemmatize_word(item.word)
+        item.gsat_level = lookup_gsat_level(item.word, vocab_db)
+    return worksheet
+
+
 def generate_worksheet(
     article_text: str,
     target_vocab_count: int = 10,
     excluded_words: list[str] | None = None,
     model: str = "gemma4:e4b",
+    max_retries: int = 3,
 ) -> Worksheet:
-    """Call local Ollama with Pydantic structured output to generate a worksheet."""
+    """Generate a worksheet using an Evaluator-Optimizer Agent Loop."""
     client = OpenAI(
         base_url="http://localhost:11434/v1",
         api_key="ollama",
@@ -74,40 +86,64 @@ def generate_worksheet(
         f"Article:\n{article_text}"
     )
 
-    completion = client.beta.chat.completions.parse(
-        model=model,
-        temperature=0.2,
-        max_tokens=4096,
-        reasoning_effort="none",
-        messages=[
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": user_prompt},
-        ],
-        response_format=Worksheet,
-    )
+    messages = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": user_prompt},
+    ]
 
-    worksheet = completion.choices[0].message.parsed
-    if worksheet is None:
-        raise ValueError("Model failed to return a valid Worksheet object.")
-    return worksheet
+    last_worksheet: Worksheet | None = None
 
-def enrich_vocab_with_gsat(worksheet: Worksheet) -> Worksheet:
-    """Deterministically lemmatize single words and attach official GSAT levels."""
-    vocab_db = load_gsat_vocab()
-    for item in worksheet.vocab_list:
-        # Only lemmatize single words; keep multi-word phrases intact
-        if " " not in item.word.strip():
-            item.word = lemmatize_word(item.word)
-        item.gsat_level = lookup_gsat_level(item.word, vocab_db)
-    return worksheet
+    for attempt in range(1, max_retries + 1):
+        print(f"Attempt {attempt}/{max_retries}: Generating worksheet...")
+        completion = client.beta.chat.completions.parse(
+            model=model,
+            temperature=0.2,
+            max_tokens=4096,
+            reasoning_effort="none",
+            messages=messages,
+            response_format=Worksheet,
+        )
+
+        worksheet = completion.choices[0].message.parsed
+        if worksheet is None:
+            raise ValueError("Model failed to return a valid Worksheet object.")
+        last_worksheet = worksheet
+
+        # Run deterministic validation
+        errors = validate_worksheet(worksheet, article_text)
+        if not errors:
+            print(f"Validation passed on attempt {attempt}!")
+            return worksheet
+
+        print(f"Validation failed on attempt {attempt} with {len(errors)} error(s):")
+        for err in errors:
+            print(f"  - {err}")
+
+        # Feed errors back to the model for self-correction
+        messages.append({"role": "assistant", "content": worksheet.model_dump_json()})
+        error_feedback = "\n".join(f"- {e}" for e in errors)
+        messages.append(
+            {
+                "role": "user",
+                "content": (
+                    f"Your previous output failed validation with these errors:\n"
+                    f"{error_feedback}\n\n"
+                    f"Please fix ALL errors (copy exact complete sentences from the article for reading answers) "
+                    f"and return the complete corrected worksheet."
+                ),
+            }
+        )
+
+    print("Warning: Max retries reached. Returning the last generated worksheet for manual review.")
+    assert last_worksheet is not None
+    return last_worksheet
+
 
 if __name__ == "__main__":
     print("Loading article and vocabulary history...")
     article = load_article("data/sample_article.txt")
     learned_words = load_learned_vocab()
-    print(f"Previously learned words to exclude: {len(learned_words)}")
 
-    print("Generating worksheet with Ollama...")
     result = generate_worksheet(
         article,
         target_vocab_count=10,
@@ -121,8 +157,4 @@ if __name__ == "__main__":
         encoding="utf-8",
     )
 
-    # Note: In production, we will only save learned_vocab AFTER teacher approval.
-    # For now, we print what would be saved.
     print(f"\nDone! Saved to {output_path}")
-    print(f"Title: {result.article_title}")
-    print(f"Vocab count: {len(result.vocab_list)}")
