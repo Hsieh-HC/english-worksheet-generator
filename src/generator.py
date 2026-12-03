@@ -4,6 +4,7 @@ from openai import OpenAI
 from src.models import Worksheet
 from src.analyzer import lemmatize_word, load_gsat_vocab, lookup_gsat_level
 from src.validator import validate_worksheet
+from src.exporter import export_worksheets
 
 SYSTEM_PROMPT = """You are an experienced English teacher in Taiwan designing reading worksheets for 11th-grade high school students (CEFR B1-B2, preparing for GSAT / 學測).
 
@@ -158,3 +159,8 @@ if __name__ == "__main__":
     )
 
     print(f"\nDone! Saved to {output_path}")
+
+    student_path, teacher_path = export_worksheets(result)
+    print(f"\nDone! Saved JSON to {output_path}")
+    print(f"Student worksheet: {student_path}")
+    print(f"Teacher worksheet: {teacher_path}")
