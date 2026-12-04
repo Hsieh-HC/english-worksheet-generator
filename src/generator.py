@@ -5,14 +5,17 @@ from src.models import Worksheet
 from src.analyzer import lemmatize_word, load_gsat_vocab, lookup_gsat_level
 from src.validator import validate_worksheet
 from src.exporter import export_worksheets
+from src.notion_exporter import export_to_notion
 
 SYSTEM_PROMPT = """You are an experienced English teacher in Taiwan designing reading worksheets for 11th-grade high school students (CEFR B1-B2, preparing for GSAT / 學測).
 
 Follow these rules strictly:
 1. Vocabulary Selection:
-   - Select the requested number of useful high-school-level words (in base/lemma form) or phrases from the article.
+   - Select the requested number of useful high-school-level words (in base/lemma form) from the article, AND include 0 to 2 useful idioms or phrases found in the article (e.g., "as though", "stand out", "catch someone off guard", "be associated with") if suitable ones appear.
+   - Always use abbreviated parts of speech ONLY: n., v., adj., adv., prep., conj., or phr.
    - Avoid overly basic words (A1-A2), overly obscure jargon, and ANY words listed in the excluded/learned list.
-   - Provide concise Traditional Chinese meanings and natural Traditional Chinese translations for the extra example sentences.
+   - For `chinese_meaning`, always put the meaning matching the article's context FIRST, followed by other common meanings. Use '、' to separate similar meanings and '；' to separate different meanings (e.g., "揭露、透露；展現").
+   - Put ONLY English in `extra_example` (never append Chinese translations in parentheses). Put the natural Traditional Chinese translation strictly in `extra_example_zh`.
 2. Reading Questions:
    - Create exactly 3 short-answer reading comprehension questions in English covering different parts of the article.
    - CRITICAL: Each `exact_quote_answer` MUST be one or more COMPLETE, full sentences copied verbatim (word-for-word) from the original article that directly and completely answer the question. Do NOT copy incomplete fragments or paraphrase.
@@ -164,3 +167,6 @@ if __name__ == "__main__":
     print(f"\nDone! Saved JSON to {output_path}")
     print(f"Student worksheet: {student_path}")
     print(f"Teacher worksheet: {teacher_path}")
+
+    notion_url = export_to_notion(result, article)
+    print(f"Notion page created: {notion_url}")

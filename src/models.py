@@ -5,16 +5,23 @@ from pydantic import BaseModel, Field
 class VocabItem(BaseModel):
     word: str = Field(..., description="Target English word (base/lemma form) or phrase.")
     part_of_speech: str = Field(
-        ..., description="Part of speech (e.g., n., v., adj., phr.)."
+        ...,
+        description="Abbreviated part of speech ONLY: use 'n.', 'v.', 'adj.', 'adv.', 'prep.', 'conj.', or 'phr.' (never full words like 'verb' or 'noun').",
     )
     chinese_meaning: str = Field(
-        ..., description="Concise Traditional Chinese meaning for Taiwanese high school students."
+        ...,
+        description=(
+            "Traditional Chinese meanings. List the meaning used in the article FIRST, "
+            "followed by other common meanings. Separate similar/synonymous meanings with '、' "
+            "and distinct meanings with '；' (e.g., '容納、提供空間；滿足需求')."
+        ),
     )
     original_sentence: str = Field(
         ..., description="Full verbatim sentence from the article containing the target word or phrase."
     )
     extra_example: str = Field(
-        ..., description="An additional English example sentence suitable for high school level."
+        ...,
+        description="An additional English example sentence suitable for high school level. ENGLISH ONLY—do NOT include Chinese translations or parentheses.",
     )
     extra_example_zh: str = Field(
         ..., description="Natural Traditional Chinese translation of the extra_example."
