@@ -3,6 +3,7 @@ import re
 from dotenv import load_dotenv
 from notion_client import Client
 from src.models import Worksheet
+from src.fetcher import ArticleBlock
 
 load_dotenv()
 
@@ -45,6 +46,32 @@ def _numbered(text: str) -> dict:
 def _divider() -> dict:
     return {"object": "block", "type": "divider", "divider": {}}
 
+def _image(url: str, caption: str = "") -> dict:
+    image_block: dict = {
+        "type": "external",
+        "external": {"url": url},
+    }
+    if caption:
+        image_block["caption"] = [
+            {"type": "text", "text": {"content": caption[:2000]}}
+        ]
+    return {"object": "block", "type": "image", "image": image_block}
+
+def _quote(text: str) -> dict:
+    return {
+        "object": "block",
+        "type": "quote",
+        "quote": {
+            "rich_text": [
+                {
+                    "type": "text",
+                    "text": {"content": text[:2000]},
+                    "annotations": {"italic": True},
+                }
+            ]
+        },
+    }
+
 def _abbreviate_pos(pos: str) -> str:
     """Deterministically normalize part of speech to standard abbreviations."""
     p = pos.strip().lower()
@@ -64,7 +91,11 @@ def _abbreviate_pos(pos: str) -> str:
     return pos.strip()
 
 
-def export_to_notion(worksheet: Worksheet, article_text: str) -> str:
+def export_to_notion(
+    worksheet: Worksheet,
+    article_text: str,
+    article_blocks: list[ArticleBlock] | None = None,
+) -> str:
     """Create a Notion page matching the teacher's custom worksheet format."""
     api_key = os.getenv("NOTION_API_KEY")
     parent_page_id = os.getenv("NOTION_PAGE_ID")
@@ -74,11 +105,22 @@ def export_to_notion(worksheet: Worksheet, article_text: str) -> str:
     notion = Client(auth=api_key)
     blocks: list[dict] = []
 
-    # 1. Full BBC Article
-    for para in article_text.split("\n"):
-        cleaned = para.strip()
-        if cleaned:
-            blocks.append(_paragraph(cleaned))
+    # 1. Full BBC Article (preserving headings, paragraphs, and all inline images + captions)
+    if article_blocks:
+        for b in article_blocks:
+            if b.type == "heading":
+                blocks.append(_heading(2, b.text))
+            elif b.type == "image" and b.url.startswith("http"):
+                blocks.append(_image(b.url, b.caption))
+            elif b.type == "quote" and b.text.strip():
+                blocks.append(_quote(b.text.strip()))
+            elif b.type == "paragraph" and b.text.strip():
+                blocks.append(_paragraph(b.text.strip()))
+    else:
+        for para in article_text.split("\n"):
+            cleaned = para.strip()
+            if cleaned:
+                blocks.append(_paragraph(cleaned))
 
     blocks.append(_divider())
 
@@ -91,9 +133,10 @@ def export_to_notion(worksheet: Worksheet, article_text: str) -> str:
             header_line = f"{item.word} ({abbr_pos}) {item.chinese_meaning}"
 
         clean_example = re.sub(
-            r"\s*[(\（][^\)\）]*[\u4e00-\u9fff][^\)\）]*[\)\）]\s*$",
+            r"[\s_\-—:：(\（]*[\u4e00-\u9fff].*$",
             "",
             item.extra_example,
+            flags=re.DOTALL,
         ).strip()
 
         vocab_text = (

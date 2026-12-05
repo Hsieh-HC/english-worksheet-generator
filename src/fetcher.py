@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 import feedparser
 import trafilatura
+import re
+from lxml import html as lxml_html
 from openai import OpenAI
 from pydantic import BaseModel, Field
 
@@ -35,6 +37,18 @@ class ArticleEntry:
     published: str
     summary: str
 
+@dataclass
+class ArticleBlock:
+    type: str  # "heading", "paragraph", "image", or "quote"
+    text: str = ""
+    url: str = ""
+    caption: str = ""
+
+@dataclass
+class ExtractedArticle:
+    title: str  # Exact <h1> headline from BBC webpage
+    text: str  # Plain text (headings + paragraphs) fed to the LLM
+    blocks: list[ArticleBlock]  # Ordered blocks exported to Notion
 
 class SelectedArticle(BaseModel):
     index: int = Field(..., description="1-based index of the selected article.")
@@ -146,25 +160,192 @@ def filter_gsat_articles(
             results.append((articles[item.index - 1], item.reason))
     return results
 
+def clean_article_text(text: str) -> str:
+    """Fallback text cleaner: truncate at '--' and strip any 'More like this:' block."""
+    text = re.split(r"\n\s*--+\s*(?:\n|$)", text, maxsplit=1)[0]
+    text = re.sub(
+        r"(?im)^more like this:?\s*\n(?:\s*\n|\s*[-•*].*\n?)*",
+        "",
+        text,
+    )
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
 
-def extract_article_text(url: str, min_words: int = 150) -> str:
-    """Download a BBC article URL and extract clean main body text."""
+
+def _get_best_image_url(figure_el) -> str | None:
+    """Extract the highest-resolution image URL from a BBC <figure> element."""
+    for img in figure_el.xpath(".//img"):
+        # Prefer srcset (highest resolution is usually the last entry)
+        srcset = img.get("srcset", "").strip()
+        if srcset:
+            candidates = [part.strip().split(" ")[0] for part in srcset.split(",") if part.strip()]
+            valid = [u for u in candidates if u.startswith("http") and "grey-placeholder" not in u]
+            if valid:
+                return valid[-1]
+
+        src = img.get("src", "").strip()
+        if src.startswith("http") and "grey-placeholder" not in src:
+            return src
+    return None
+
+
+def _is_inside_get_to_know_box(el) -> bool:
+    """Detect BBC 'Get to know...' expert/callout boxes by checking nearby container elements."""
+    for ancestor in el.iterancestors():
+        tag = ancestor.tag.lower()
+        if tag in ("article", "main", "body"):
+            break
+        # Check if this container's leading text starts with "Get to know"
+        first_texts = [t.strip() for t in ancestor.xpath(".//text()") if t.strip()]
+        if first_texts and first_texts[0].lower().startswith("get to know"):
+            return True
+    return False
+
+def _extract_el_text(el) -> str:
+    """Join inline HTML text nodes without inserting spaces before punctuation."""
+    raw = "".join(el.xpath(".//text()"))
+    return re.sub(r"\s+", " ", raw).strip()
+
+def _parse_article_blocks(raw_html: str) -> list[ArticleBlock]:
+    """Walk BBC HTML in document order to preserve headings, paragraphs, quotes, and all images."""
+    tree = lxml_html.fromstring(raw_html)
+    roots = tree.xpath("//article") or tree.xpath("//main")
+    if not roots:
+        return []
+
+    root = roots[0]
+    blocks: list[ArticleBlock] = []
+    skip_more_like_this = False
+    seen_images: set[str] = set()
+
+    elements = root.xpath(
+        ".//h2 | .//h3 | .//p | .//figure | .//blockquote "
+        "| .//div[contains(@class, 'QuoteStyle')] | .//hr | .//ul"
+    )
+
+    for el in elements:
+        # Skip sidebar, footer, navigation, callout/promo boxes, and BBC recommendation widgets
+        if el.xpath("ancestor::aside | ancestor::nav | ancestor::footer | ancestor::header"):
+            continue
+        if el.xpath(
+            "ancestor::*[@data-component='links-block' or @data-component='tag-list' "
+            "or @data-component='topic-list' or @data-component='callout-block' "
+            "or @data-component='promo-block']"
+        ):
+            continue
+        if _is_inside_get_to_know_box(el):
+            continue
+
+        tag = el.tag.lower()
+
+        # 1. Stop immediately at horizontal rule (<hr>)
+        if tag == "hr":
+            break
+
+        # 2. Handle pull quotes (<blockquote> or BBC's QuoteStyle div)
+        if tag == "blockquote" or (tag == "div" and "QuoteStyle" in el.get("class", "")):
+            skip_more_like_this = False
+            quote_text = _extract_el_text(el)
+            if quote_text:
+                blocks.append(ArticleBlock(type="quote", text=quote_text))
+            continue
+
+        # Ignore <p> nested inside <blockquote> or QuoteStyle div (already captured above)
+        if el.xpath("ancestor::blockquote | ancestor::div[contains(@class, 'QuoteStyle')]"):
+            continue
+
+        # 3. Handle images inside <figure>
+        if tag == "figure":
+            skip_more_like_this = False
+            img_url = _get_best_image_url(el)
+            if img_url and img_url not in seen_images:
+                seen_images.add(img_url)
+                captions = el.xpath(".//figcaption//text()")
+                caption = " ".join(c.strip() for c in captions if c.strip())
+                blocks.append(ArticleBlock(type="image", url=img_url, caption=caption))
+            continue
+
+        # Ignore <p> or <ul> nested inside <figure>
+        if el.xpath("ancestor::figure"):
+            continue
+
+        # 4. Skip bullet lists belonging to a "More like this" section
+        if tag == "ul":
+            if skip_more_like_this:
+                continue
+            for li in el.xpath("./li"):
+                li_text = _extract_el_text(li)
+                if li_text:
+                    blocks.append(ArticleBlock(type="paragraph", text=f"• {li_text}"))
+            continue
+
+        if el.xpath("ancestor::ul"):
+            continue
+
+        text = _extract_el_text(el)
+        if not text:
+            continue
+
+        # 5. Stop immediately at text divider '--'
+        if re.fullmatch(r"[-_*]{2,}", text):
+            break
+
+        # 6. Generic detection of "More like this"
+        if re.match(r"(?i)^more like this:?", text):
+            skip_more_like_this = True
+            continue
+
+        if skip_more_like_this:
+            is_bullet = text.startswith(("-", "•", "*"))
+            is_link_only = bool(el.xpath("./a")) and len(text) < 150
+            if is_bullet or is_link_only:
+                continue
+            skip_more_like_this = False
+
+        # 7. Keep subheadings and normal paragraphs
+        if tag in ("h2", "h3"):
+            blocks.append(ArticleBlock(type="heading", text=text))
+        elif tag == "p":
+            blocks.append(ArticleBlock(type="paragraph", text=text))
+
+    return blocks
+
+def _extract_article_title(raw_html: str) -> str:
+    """Extract the exact <h1> article headline from BBC HTML."""
+    tree = lxml_html.fromstring(raw_html)
+    h1_nodes = tree.xpath("//article//h1 | //main//h1 | //h1")
+    for h1 in h1_nodes:
+        title = _extract_el_text(h1)
+        if title:
+            return title
+
+    og_title = tree.xpath("//meta[@property='og:title']/@content")
+    if og_title:
+        return og_title[0].strip()
+    return ""
+
+def extract_article(url: str, min_words: int = 150) -> ExtractedArticle:
+    """Download a BBC article URL and extract ordered blocks (headings, text, images)."""
     downloaded = trafilatura.fetch_url(url)
     if not downloaded:
         raise RuntimeError(f"Failed to download URL: {url}")
 
-    text = trafilatura.extract(
-        downloaded,
-        include_comments=False,
-        include_tables=False,
-    )
-    if not text or len(text.split()) < min_words:
-        raise ValueError(
-            f"Extracted text is empty or too short (< {min_words} words) for URL: {url}"
-        )
+    blocks = _parse_article_blocks(downloaded)
+    plain_text = "\n\n".join(b.text for b in blocks if b.type in ("heading", "paragraph"))
 
-    return text.strip()
+    # Fallback to trafilatura if HTML structure is unusual
+    if len(plain_text.split()) < min_words:
+        raw_text = trafilatura.extract(downloaded, include_comments=False, include_tables=False)
+        if not raw_text:
+            raise ValueError(f"Extracted text is empty for URL: {url}")
+        plain_text = clean_article_text(raw_text)
+        blocks = [ArticleBlock(type="paragraph", text=p.strip()) for p in plain_text.split("\n") if p.strip()]
 
+    if len(plain_text.split()) < min_words:
+        raise ValueError(f"Article text is too short (< {min_words} words) for URL: {url}")
+
+    title = _extract_article_title(downloaded)
+    return ExtractedArticle(title=title, text=plain_text, blocks=blocks)
 
 if __name__ == "__main__":
     print("Fetching & filtering GSAT-friendly BBC articles (category: earth)...\n")
