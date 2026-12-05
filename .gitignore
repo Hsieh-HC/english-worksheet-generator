@@ -2,8 +2,8 @@ __pycache__/
 *.pyc
 .env
 .pytest_cache/
-
 data/ceec_vocab.pdf
 data/latest_worksheet.json
 data/output/
 data/output_sample.json
+.vscode/

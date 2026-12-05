@@ -1,0 +1,71 @@
+# English Worksheet Generator
+
+An automated, local-LLM-powered English reading worksheet generator tailored for Taiwan 11th-grade high school students preparing for the **GSAT (學測)** exam.
+
+It fetches evergreen BBC articles, filters out politics and breaking news, generates structured vocabulary and reading comprehension worksheets via a self-correcting **Evaluator-Optimizer Agent Loop**, attaches official **Taiwan CEEC 6,000-word GSAT levels**, and exports formatted lessons directly to **Notion**.
+
+## Architecture & Pipeline
+
+```text
+BBC RSS Feeds (Multi-Category)
+       │
+       ▼
+Two-Stage Topic Filter (Rule Blocklist + Local LLM GSAT Filter)
+       │
+       ▼
+Structured HTML Parser (lxml: h1, headings, paragraphs, quotes, inline images + captions)
+       │
+       ▼
+Evaluator-Optimizer Agent Loop (Ollama gemma4:e4b + Deterministic Quote Validator)
+       │
+       ▼
+Post-Processing (spaCy Lemmatization + CEEC 6,000-word GSAT Level Lookup)
+       │
+       ▼
+Notion API Exporter (Formatted Article + Custom Worksheet + Toggle Answer Key)
+```
+
+## Key Features
+
+- Multi-Category BBC Fetcher & GSAT Topic Filter: Support `earth`, `culture`, `travel`, `science`, `technology`, `health`, `art`, `business`, and `world` feeds, automatically excluding politics, crime, and breaking news.
+
+- Faithful Article Extraction: Preserve exact headlines, subheadings, pull quotes, and all inline images with captions while stripping "More like this" recommendations and footers.
+
+- Zero-Hallucination Agent Loop: Deterministically verify that every reading comprehension answer is a verbatim, complete sentence from the article and feeds errors back to the LLM for self-correction (up to 3 retries).
+
+- Official Taiwan GSAT Vocabulary Tagging: Use `spaCy` lemmatization paired with a 6,140-word dictionary parsed from the official CEEC 108-curriculum vocabulary list (Levels 1–6).
+
+- Duplicate Prevention (Human-in-the-Loop): Track learned vocabulary in data/learned_vocab.json only after teacher confirmation.
+
+- Notion Integration: Export the full article, custom-formatted vocabulary list, reading questions, cloze test with word bank, and a collapsible Teacher's Answer Key.
+
+## Prerequisites
+
+- Python 3.11+
+
+- Ollama running locally with `gemma4:e4b` pulled (`ollama pull gemma4:e4b`)
+
+- A Notion Internal Integration connected to a target parent page
+
+## Setup
+
+```bash
+# 1. Install dependencies
+pip install -r requirements.txt
+python -m spacy download en_core_web_sm
+
+# 2. Configure environment variables
+cp .env.example .env
+# Edit .env and fill in NOTION_API_KEY and NOTION_PAGE_ID
+```
+
+## Usage
+
+Run the interactive CLI:
+```bash
+python -m src.main
+```
+Run the test suite:
+```bash
+python -m pytest
+```
