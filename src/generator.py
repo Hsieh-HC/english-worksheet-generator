@@ -1,8 +1,14 @@
 import json
+import random
 from pathlib import Path
 from openai import OpenAI
 from src.models import Worksheet
-from src.analyzer import lemmatize_word, load_gsat_vocab, lookup_gsat_level
+from src.analyzer import (
+    extract_priority_candidates,
+    lemmatize_word,
+    load_gsat_vocab,
+    lookup_gsat_level,
+)
 from src.validator import validate_worksheet
 from src.exporter import export_worksheets
 from src.notion_exporter import export_to_notion
@@ -20,10 +26,10 @@ Follow these rules strictly:
    - Create exactly 3 short-answer reading comprehension questions in English covering different parts of the article.
    - CRITICAL: Each `exact_quote_answer` MUST be one or more COMPLETE, full sentences copied verbatim (word-for-word) from the original article that directly and completely answer the question. Do NOT copy incomplete fragments or paraphrase.
 3. Cloze Questions:
-   - Create one fill-in-the-blank sentence for each selected vocabulary item.
-   - Use '______' for the blank, and make sure the target word fits grammatically without needing inflection changes.
-   - Provide enough context clues so that only the target word fits naturally.
-   - Shuffle the order so it does not match the vocabulary list order.
+  - Create exactly one fill-in-the-blank sentence for EACH item in `vocab_list`, in the EXACT SAME ORDER as `vocab_list` (item 1 -> Q1, item 2 -> Q2, ..., item N -> QN).
+  - Do NOT invent answers outside `vocab_list`, do NOT repeat the same word, and do NOT skip any item.
+  - Each `answer` MUST be either the exact word/phrase from `vocab_list` or its grammatically inflected form (e.g., "absorb" -> "absorbed", "reward" -> "rewarding").
+  - Use '______' for the blank, and provide enough context clues so that only the target word fits naturally.
 """
 
 
@@ -83,10 +89,27 @@ def generate_worksheet(
             f"{', '.join(excluded_words)}\n"
         )
 
+    vocab_db = load_gsat_vocab()
+    priority_candidates = extract_priority_candidates(
+        article_text,
+        vocab_db,
+        learned_vocab=set(excluded_words or []),
+    )
+
+    candidate_note = ""
+    if priority_candidates:
+        candidate_note = (
+            "\nPrioritize selecting vocabulary from this pre-screened Taiwan GSAT candidate list "
+            "(ordered by priority: Level 4-5 first, then Level 3 & 6):\n"
+            f"{', '.join(priority_candidates)}\n"
+            "Only pick words outside this list if fewer than the required number of good candidates exist.\n"
+        )
+
     user_prompt = (
-        f"Select {target_vocab_count} vocabulary items from the following BBC article "
+        f"Select {target_vocab_count} vocabulary items from the following article "
         f"and generate the complete reading worksheet.\n"
-        f"{exclude_note}\n"
+        f"{exclude_note}"
+        f"{candidate_note}\n"
         f"Article:\n{article_text}"
     )
 
@@ -117,6 +140,7 @@ def generate_worksheet(
         errors = validate_worksheet(worksheet, article_text)
         if not errors:
             print(f"Validation passed on attempt {attempt}!")
+            random.shuffle(worksheet.cloze_questions)
             return worksheet
 
         print(f"Validation failed on attempt {attempt} with {len(errors)} error(s):")
@@ -132,7 +156,8 @@ def generate_worksheet(
                 "content": (
                     f"Your previous output failed validation with these errors:\n"
                     f"{error_feedback}\n\n"
-                    f"Please fix ALL errors (copy exact complete sentences from the article for reading answers) "
+                    f"Please fix ALL errors (copy exact complete sentences for reading answers, "
+                    f"and ensure cloze_questions has exactly one sentence per vocab_list item in order) "
                     f"and return the complete corrected worksheet."
                 ),
             }
@@ -140,6 +165,7 @@ def generate_worksheet(
 
     print("Warning: Max retries reached. Returning the last generated worksheet for manual review.")
     assert last_worksheet is not None
+    random.shuffle(last_worksheet.cloze_questions)
     return last_worksheet
 
 
@@ -160,8 +186,6 @@ if __name__ == "__main__":
         json.dumps(result.model_dump(), ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
-
-    print(f"\nDone! Saved to {output_path}")
 
     student_path, teacher_path = export_worksheets(result)
     print(f"\nDone! Saved JSON to {output_path}")

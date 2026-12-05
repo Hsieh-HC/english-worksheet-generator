@@ -69,3 +69,23 @@ def test_missing_blank_fails():
     errors = validate_worksheet(ws, SAMPLE_ARTICLE)
     assert len(errors) == 1
     assert "missing '______'" in errors[0]
+
+def test_cloze_answer_outside_vocab_fails():
+    # Cloze answer does not exist in vocab_list (which only contains "boost")
+    ws = _make_worksheet(
+        "Regular exercise improves both physical health and mental clarity.",
+        cloze_sentence="The company hired an ______ consultant.",
+    )
+    ws.cloze_questions[0].answer = "organizational"
+    errors = validate_worksheet(ws, SAMPLE_ARTICLE)
+    assert any("NOT in vocab_list" in e for e in errors)
+
+
+def test_cloze_inflected_vocab_passes():
+    # Inflected form ("boosted") should match base form ("boost") in vocab_list
+    ws = _make_worksheet(
+        "Regular exercise improves both physical health and mental clarity.",
+        cloze_sentence="Morning workouts ______ their daily productivity.",
+    )
+    ws.cloze_questions[0].answer = "boosted"
+    assert validate_worksheet(ws, SAMPLE_ARTICLE) == []

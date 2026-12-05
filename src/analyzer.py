@@ -50,3 +50,43 @@ def lookup_gsat_level(word: str, vocab_db: dict[str, str]) -> str:
         return vocab_db[us_lemma]
 
     return "Outside GSAT (課外補充)"
+
+def extract_priority_candidates(
+    article_text: str,
+    vocab_db: dict[str, str],
+    learned_vocab: set[str] | None = None,
+    max_candidates: int = 25,
+) -> list[str]:
+    """Extract and prioritize GSAT vocabulary candidates from an article.
+
+    Priority order:
+      1. Level 4 & Level 5 (core GSAT targets)
+      2. Level 3 & Level 6 (fallback if tier 1 is not enough)
+    """
+    learned = {w.strip().lower() for w in (learned_vocab or set())}
+    doc = nlp(article_text)
+
+    tier1: list[str] = []  # Level 4, Level 5
+    tier2: list[str] = []  # Level 3, Level 6
+    seen: set[str] = set()
+
+    for token in doc:
+        # Only retain English letters, non-stop words, and content words longer than 2.
+        if not token.is_alpha or token.is_stop or len(token.text) <= 2:
+            continue
+        if token.pos_ not in {"NOUN", "VERB", "ADJ", "ADV"}:
+            continue
+
+        lemma = token.lemma_.lower()
+        if lemma in seen or lemma in learned:
+            continue
+        seen.add(lemma)
+
+        level = lookup_gsat_level(lemma, vocab_db)
+        if level in {"Level 4", "Level 5"}:
+            tier1.append(f"{lemma} ({level})")
+        elif level in {"Level 3", "Level 6"}:
+            tier2.append(f"{lemma} ({level})")
+
+    combined = tier1 + tier2
+    return combined[:max_candidates]

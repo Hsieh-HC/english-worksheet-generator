@@ -30,3 +30,29 @@ def test_real_gsat_vocab_lookup():
     assert len(vocab) > 5000
     assert lookup_gsat_level("apple", vocab) == "Level 1"
     assert lookup_gsat_level("abandon", vocab) == "Level 4"
+
+def test_extract_priority_candidates():
+    from src.analyzer import extract_priority_candidates
+
+    sample_db = {
+        "apple": "Level 1",
+        "abandon": "Level 4",
+        "ambitious": "Level 4",
+        "allocate": "Level 5",
+        "accurate": "Level 3",
+    }
+    article = (
+        "The ambitious team decided to allocate funds for an accurate apple study, "
+        "and never abandon the project."
+    )
+    # Assuming that `ambitious` has already been learned, it should be excluded.
+    candidates = extract_priority_candidates(
+        article, sample_db, learned_vocab={"ambitious"}
+    )
+
+    # Levels 4 & 5 should precede Level 3 and should not include Level 1 words or words already learned.
+    assert candidates == [
+        "allocate (Level 5)",
+        "abandon (Level 4)",
+        "accurate (Level 3)",
+    ]
