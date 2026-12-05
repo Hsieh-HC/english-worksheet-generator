@@ -31,7 +31,7 @@ Notion API Exporter (Formatted Article + Custom Worksheet + Toggle Answer Key)
 
 - Faithful Article Extraction: Preserve exact headlines, subheadings, pull quotes, and all inline images with captions while stripping "More like this" recommendations and footers.
 
-- Zero-Hallucination Agent Loop: Deterministically verify that every reading comprehension answer is a verbatim, complete sentence from the article and feeds errors back to the LLM for self-correction (up to 3 retries).
+- Zero-Hallucination Agent Loop: Use a rule-based Python validator to verify that every reading comprehension answer appears verbatim in the original article and ends with proper punctuation. If validation fails, specific error messages are sent back to the LLM to self-correct (up to 3 retries); if still failing, the last output is returned for manual review.
 
 - Official Taiwan GSAT Vocabulary Tagging: Use `spaCy` lemmatization paired with a 6,140-word dictionary parsed from the official CEEC 108-curriculum vocabulary list (Levels 1–6).
 
@@ -69,3 +69,7 @@ Run the test suite:
 ```bash
 python -m pytest
 ```
+
+## Data Source & License Note
+
+- The GSAT vocabulary levels (`data/gsat_vocab.json`) are parsed from the official **CEEC 108-curriculum Senior High School English Reference Vocabulary List (大學入學考試中心《高中英文參考詞彙表》111學年度起適用)**. This dataset is used strictly for non-commercial educational purposes.

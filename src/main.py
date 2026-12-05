@@ -18,7 +18,7 @@ from src.notion_exporter import export_to_notion
 def select_article_url() -> str:
     """Let the user pick one or multiple BBC categories (or paste a custom URL)."""
     categories = list(BBC_FEEDS.keys())
-    print("\n=== BBC Reading Assistant ===")
+    print("\n=== English Worksheet Generator ===")
     print("0. Paste a custom BBC article URL directly")
     for idx, cat in enumerate(categories, start=1):
         print(f"{idx}. Browse BBC category: {cat}")
@@ -28,7 +28,7 @@ def select_article_url() -> str:
         return input("Paste BBC article URL: ").strip()
 
     # Parse multi-select input separated by commas or spaces
-    tokens = [t for t in choice.replace(",", " ").split() if t]
+    tokens = choice.replace(",", " ").split()
     selected_categories: list[str] = []
     for tok in tokens:
         if not tok.isdigit() or not (1 <= int(tok) <= len(categories)):

@@ -8,3 +8,4 @@ data/output/
 data/output_sample.json
 .vscode/
 data/sample_article.txt
+data/learned_vocab.json

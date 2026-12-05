@@ -6,7 +6,7 @@ import spacy
 nlp = spacy.load("en_core_web_sm")
 
 
-def load_gsat_vocab(file_path: str = "data/gsat_vocab.json") -> dict[str, int]:
+def load_gsat_vocab(file_path: str = "data/gsat_vocab.json") -> dict[str, str]:
     """Load Taiwan CEEC (GSAT) vocabulary levels (1-6) from JSON."""
     path = Path(file_path)
     if not path.exists():
@@ -36,17 +36,17 @@ def lemmatize_word(word: str) -> str:
     return doc[0].lemma_
 
 
-def lookup_gsat_level(word: str, vocab_db: dict[str, int]) -> str:
+def lookup_gsat_level(word: str, vocab_db: dict[str, str]) -> str:
     """Look up the GSAT level (Level 1-6) with lemmatization and UK/US fallback."""
     lemma = lemmatize_word(word)
 
     # 1. Direct match
     if lemma in vocab_db:
-        return f"Level {vocab_db[lemma]}"
+            return vocab_db[lemma]
 
     # 2. Fallback: UK to US spelling (e.g., characterise -> characterize)
     us_lemma = normalize_uk_to_us(lemma)
     if us_lemma in vocab_db:
-        return f"Level {vocab_db[us_lemma]}"
+        return vocab_db[us_lemma]
 
     return "Outside GSAT (課外補充)"

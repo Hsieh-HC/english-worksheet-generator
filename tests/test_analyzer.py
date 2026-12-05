@@ -1,9 +1,9 @@
 from src.analyzer import lemmatize_word, lookup_gsat_level
 
 SAMPLE_DB = {
-    "characterize": 5,
-    "gauge": 5,
-    "ambitious": 4,
+    "characterize": "Level 5",
+    "gauge": "Level 5",
+    "ambitious": "Level 4",
 }
 
 
@@ -22,3 +22,11 @@ def test_lookup_uk_spelling_matches_us_gsat():
 def test_lookup_outside_gsat():
     """Verify words not in the GSAT list are clearly labeled."""
     assert lookup_gsat_level("caveat", SAMPLE_DB) == "Outside GSAT (課外補充)"
+
+def test_real_gsat_vocab_lookup():
+    from src.analyzer import load_gsat_vocab, lookup_gsat_level
+
+    vocab = load_gsat_vocab()
+    assert len(vocab) > 5000
+    assert lookup_gsat_level("apple", vocab) == "Level 1"
+    assert lookup_gsat_level("abandon", vocab) == "Level 4"
