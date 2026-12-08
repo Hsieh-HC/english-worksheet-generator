@@ -6,6 +6,7 @@ from src.models import Worksheet
 from src.fetcher import ArticleBlock
 
 load_dotenv()
+NOTION_TEXT_LIMIT = 2000
 
 
 def _heading(level: int, text: str) -> dict:
@@ -17,18 +18,40 @@ def _heading(level: int, text: str) -> dict:
     }
 
 
+def _split_text_chunks(text: str, limit: int = NOTION_TEXT_LIMIT) -> list[str]:
+    """Split text into chunks within Notion's 2000-character rich_text limit."""
+    if not text:
+        return []
+    return [text[i : i + limit] for i in range(0, len(text), limit)]
+
+
+def _build_rich_text(
+    text: str,
+    bold: bool = False,
+    italic: bool = False,
+) -> list[dict]:
+    """Build a Notion rich_text list without truncating strings over 2000 chars."""
+    annotations: dict[str, bool] = {}
+    if bold:
+        annotations["bold"] = True
+    if italic:
+        annotations["italic"] = True
+
+    rich_text: list[dict] = []
+    for chunk in _split_text_chunks(text):
+        item: dict = {"type": "text", "text": {"content": chunk}}
+        if annotations:
+            item["annotations"] = annotations
+        rich_text.append(item)
+    return rich_text
+
+
 def _paragraph(text: str, bold: bool = False) -> dict:
     return {
         "object": "block",
         "type": "paragraph",
         "paragraph": {
-            "rich_text": [
-                {
-                    "type": "text",
-                    "text": {"content": text[:2000]},
-                    "annotations": {"bold": bold},
-                }
-            ]
+            "rich_text": _build_rich_text(text, bold=bold)
         },
     }
 
@@ -38,7 +61,7 @@ def _numbered(text: str) -> dict:
         "object": "block",
         "type": "numbered_list_item",
         "numbered_list_item": {
-            "rich_text": [{"type": "text", "text": {"content": text[:2000]}}]
+            "rich_text": _build_rich_text(text)
         },
     }
 
@@ -52,9 +75,7 @@ def _image(url: str, caption: str = "") -> dict:
         "external": {"url": url},
     }
     if caption:
-        image_block["caption"] = [
-            {"type": "text", "text": {"content": caption[:2000]}}
-        ]
+        image_block["caption"] = _build_rich_text(caption)
     return {"object": "block", "type": "image", "image": image_block}
 
 def _quote(text: str) -> dict:
@@ -62,13 +83,7 @@ def _quote(text: str) -> dict:
         "object": "block",
         "type": "quote",
         "quote": {
-            "rich_text": [
-                {
-                    "type": "text",
-                    "text": {"content": text[:2000]},
-                    "annotations": {"italic": True},
-                }
-            ]
+            "rich_text": _build_rich_text(text, italic=True)
         },
     }
 
