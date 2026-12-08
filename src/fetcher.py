@@ -206,6 +206,16 @@ def _extract_el_text(el) -> str:
     raw = "".join(el.xpath(".//text()"))
     return re.sub(r"\s+", " ", raw).strip()
 
+STOP_HEADINGS = {
+    "related topics",
+    "more on this story",
+    "related",
+    "read more",
+    "top stories",
+    "more from the bbc",
+}
+
+
 def _parse_article_blocks(raw_html: str) -> list[ArticleBlock]:
     """Walk BBC HTML in document order to preserve headings, paragraphs, quotes, and all images."""
     tree = lxml_html.fromstring(raw_html)
@@ -228,9 +238,13 @@ def _parse_article_blocks(raw_html: str) -> list[ArticleBlock]:
         if el.xpath("ancestor::aside | ancestor::nav | ancestor::footer | ancestor::header"):
             continue
         if el.xpath(
-            "ancestor::*[@data-component='links-block' or @data-component='tag-list' "
-            "or @data-component='topic-list' or @data-component='callout-block' "
-            "or @data-component='promo-block']"
+            "ancestor::*["
+            "@data-component='links-block' or @data-component='tag-list' "
+            "or @data-component='tags' or @data-component='topic-list' "
+            "or @data-component='callout-block' or @data-component='promo-block' "
+            "or @data-testid='chester-article' or @data-testid='dundee-card' "
+            "or @data-testid='related-topics' or @data-testid='topic-list'"
+            "]"
         ):
             continue
         if _is_inside_get_to_know_box(el):
@@ -269,14 +283,16 @@ def _parse_article_blocks(raw_html: str) -> list[ArticleBlock]:
         if el.xpath("ancestor::figure"):
             continue
 
-        # 4. Skip bullet lists belonging to a "More like this" section
+        # 4. Skip bullet lists belonging to a "More like this" or related-articles section
         if tag == "ul":
             if skip_more_like_this:
                 continue
             for li in el.xpath("./li"):
                 li_text = _extract_el_text(li)
-                if li_text:
-                    blocks.append(ArticleBlock(type="paragraph", text=f"• {li_text}"))
+                # Skip BBC related-article cards that end with "Published<date>"
+                if not li_text or re.search(r"Published\s*\d+\s+[A-Za-z]+$", li_text):
+                    continue
+                blocks.append(ArticleBlock(type="paragraph", text=f"• {li_text}"))
             continue
 
         if el.xpath("ancestor::ul"):
@@ -302,8 +318,14 @@ def _parse_article_blocks(raw_html: str) -> list[ArticleBlock]:
                 continue
             skip_more_like_this = False
 
-        # 7. Keep subheadings and normal paragraphs
+        # 7. Skip inline cross-link / video promo paragraphs (e.g., "Read more: ...", "Watch: ...")
+        if tag == "p" and re.match(r"(?i)^(read more|watch|listen|see also|more on this)\s*:", text):
+            continue
+
+        # 8. Keep subheadings and normal paragraphs (stop at footer section headings)
         if tag in ("h2", "h3"):
+            if text.strip().lower() in STOP_HEADINGS:
+                break
             blocks.append(ArticleBlock(type="heading", text=text))
         elif tag == "p":
             blocks.append(ArticleBlock(type="paragraph", text=text))
