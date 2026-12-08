@@ -1,5 +1,6 @@
 import json
 import random
+import re
 from pathlib import Path
 from openai import OpenAI
 from src.models import Worksheet
@@ -20,7 +21,7 @@ Follow these rules strictly:
    - Select the requested number of useful high-school-level words (in base/lemma form) from the article, AND include 0 to 2 useful idioms or phrases found in the article (e.g., "as though", "stand out", "catch someone off guard", "be associated with") if suitable ones appear.
    - Always use abbreviated parts of speech ONLY: n., v., adj., adv., prep., conj., or phr.
    - Avoid overly basic words (A1-A2), overly obscure jargon, and ANY words listed in the excluded/learned list.
-   - For `chinese_meaning`, always put the meaning matching the article's context FIRST, followed by other common meanings. Use '、' to separate similar meanings and '；' to separate different meanings (e.g., "揭露、透露；展現").
+   - For `chinese_meaning`, always put the meaning matching the article's context FIRST, followed by 1-3 common meanings separated by '；'.
    - Put ONLY English in `extra_example` (never append Chinese translations in parentheses). Put the natural Traditional Chinese translation strictly in `extra_example_zh`.
 2. Reading Questions:
    - Create exactly 3 short-answer reading comprehension questions in English covering different parts of the article.
@@ -30,6 +31,8 @@ Follow these rules strictly:
   - Do NOT invent answers outside `vocab_list`, do NOT repeat the same word, and do NOT skip any item.
   - Each `answer` MUST be either the exact word/phrase from `vocab_list` or its grammatically inflected form (e.g., "absorb" -> "absorbed", "reward" -> "rewarding").
   - Use '______' for the blank, and provide enough context clues so that only the target word fits naturally.
+  - Do NOT include words sharing the same root or word family as the answer in the same sentence (e.g., do not use "associations" when the answer is "associate").
+  - Write self-contained sentences that can be solved from context alone, without relying on article-specific proper nouns (such as people's names or publication titles).
 """
 
 
@@ -58,14 +61,27 @@ def save_learned_vocab(new_words: list[str], file_path: str = "data/learned_voca
         encoding="utf-8",
     )
 
+def format_chinese_meaning(meaning: str) -> str:
+    """Join adjacent meanings with '、' if they share any character, otherwise '；'."""
+    parts = [p.strip() for p in re.split(r"[；;、,，]", meaning) if p.strip()]
+    if len(parts) <= 1:
+        return meaning.strip()
+    result = parts[0]
+    for prev, curr in zip(parts, parts[1:]):
+        # Use '、' if adjacent meanings share at least one character; otherwise '；'
+        sep = "、" if set(prev) & set(curr) else "；"
+        result += sep + curr
+    return result
 
 def enrich_vocab_with_gsat(worksheet: Worksheet) -> Worksheet:
     """Deterministically lemmatize single words and attach official GSAT levels."""
     vocab_db = load_gsat_vocab()
     for item in worksheet.vocab_list:
-        if " " not in item.word.strip():
+        pos = item.part_of_speech.strip().lower()
+        if " " not in item.word.strip() and pos != "adj.":
             item.word = lemmatize_word(item.word)
         item.gsat_level = lookup_gsat_level(item.word, vocab_db)
+        item.chinese_meaning = format_chinese_meaning(item.chinese_meaning)
     return worksheet
 
 
