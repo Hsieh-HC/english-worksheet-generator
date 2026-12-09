@@ -1,5 +1,6 @@
 import os
 import re
+import random
 from dotenv import load_dotenv
 from notion_client import Client
 from src.models import Worksheet
@@ -106,12 +107,14 @@ def _abbreviate_pos(pos: str) -> str:
     return pos.strip()
 
 
-def export_to_notion(
-    worksheet: Worksheet,
-    article_text: str,
-    article_blocks: list[ArticleBlock] | None = None,
+def export_combined_to_notion(
+    items: list[tuple[Worksheet, str, list[ArticleBlock] | None]],
+    page_title: str | None = None,
 ) -> str:
-    """Create a Notion page matching the teacher's custom worksheet format."""
+    """Create a Notion page for one or multiple articles with a mixed cloze test."""
+    if not items:
+        raise ValueError("At least one article is required to export.")
+
     api_key = os.getenv("NOTION_API_KEY")
     parent_page_id = os.getenv("NOTION_PAGE_ID")
     if not api_key or not parent_page_id:
@@ -119,74 +122,99 @@ def export_to_notion(
 
     notion = Client(auth=api_key)
     blocks: list[dict] = []
+    is_multi = len(items) > 1
 
-    # 1. Full BBC Article (preserving headings, paragraphs, and all inline images + captions)
-    if article_blocks:
-        for b in article_blocks:
-            if b.type == "heading":
-                blocks.append(_heading(2, b.text))
-            elif b.type == "image" and b.url.startswith("http"):
-                blocks.append(_image(b.url, b.caption))
-            elif b.type == "quote" and b.text.strip():
-                blocks.append(_quote(b.text.strip()))
-            elif b.type == "paragraph" and b.text.strip():
-                blocks.append(_paragraph(b.text.strip()))
-    else:
-        for para in article_text.split("\n"):
-            cleaned = para.strip()
-            if cleaned:
-                blocks.append(_paragraph(cleaned))
+    all_vocab_words: list[str] = []
+    all_cloze_questions = []
+    answer_children: list[dict] = []
 
-    blocks.append(_divider())
+    for idx, (worksheet, article_text, article_blocks) in enumerate(items, start=1):
+        # Add an article header when combining multiple articles
+        if is_multi:
+            blocks.append(_heading(1, f"{worksheet.article_title}"))
 
-    # 2. Vocabulary List (Custom 3-line format per item)
-    for item in worksheet.vocab_list:
-        abbr_pos = _abbreviate_pos(item.part_of_speech)
-        if abbr_pos == "phr." or " " in item.word.strip():
-            header_line = f"{item.word}    {item.chinese_meaning}"
+        # 1. Full Article
+        if article_blocks:
+            for b in article_blocks:
+                if b.type == "heading":
+                    blocks.append(_heading(2, b.text))
+                elif b.type == "image" and b.url.startswith("http"):
+                    blocks.append(_image(b.url, b.caption))
+                elif b.type == "quote" and b.text.strip():
+                    blocks.append(_quote(b.text.strip()))
+                elif b.type == "paragraph" and b.text.strip():
+                    blocks.append(_paragraph(b.text.strip()))
         else:
-            header_line = f"{item.word} ({abbr_pos}) {item.chinese_meaning}"
+            for para in article_text.split("\n"):
+                cleaned = para.strip()
+                if cleaned:
+                    blocks.append(_paragraph(cleaned))
 
-        clean_example = re.sub(
-            r"[\s_\-—:：(\（]*[\u4e00-\u9fff].*$",
-            "",
-            item.extra_example,
-            flags=re.DOTALL,
-        ).strip()
+        blocks.append(_divider())
 
-        vocab_text = (
-            f"{header_line}\n"
-            f"例：{clean_example}\n"
-            f"\t{item.extra_example_zh}"
+        # 2. Vocabulary List
+        for item in worksheet.vocab_list:
+            all_vocab_words.append(item.word)
+            abbr_pos = _abbreviate_pos(item.part_of_speech)
+            if abbr_pos == "phr." or " " in item.word.strip():
+                header_line = f"{item.word}    {item.chinese_meaning}"
+            else:
+                header_line = f"{item.word} ({abbr_pos}) {item.chinese_meaning}"
+
+            clean_example = re.sub(
+                r"[\s_\-—:：(\（]*[\u4e00-\u9fff].*$",
+                "",
+                item.extra_example,
+                flags=re.DOTALL,
+            ).strip()
+
+            vocab_text = (
+                f"{header_line}\n"
+                f"例：{clean_example}\n"
+                f"\t{item.extra_example_zh}"
+            )
+            blocks.append(_numbered(vocab_text))
+
+        blocks.append(_divider())
+
+        # 3. Reading Questions
+        q_label = f"Q:" if is_multi else "Q:"
+        blocks.append(_paragraph(q_label, bold=True))
+        for rq in worksheet.reading_questions:
+            blocks.append(_numbered(rq.question))
+
+        blocks.append(_divider())
+
+        # Collect reading answers for the Answer Key
+        ans_label = (
+            f"Article {idx} Q Answers (Verbatim Quotes):"
+            if is_multi
+            else "Q Answers (Verbatim Quotes):"
         )
-        blocks.append(_numbered(vocab_text))
+        answer_children.append(_paragraph(ans_label, bold=True))
+        for rq in worksheet.reading_questions:
+            answer_children.append(_numbered(rq.exact_quote_answer))
 
-    blocks.append(_divider())
+        # Collect cloze questions for the mixed test at the end
+        all_cloze_questions.extend(worksheet.cloze_questions)
 
-    # 3. Reading Questions ("Q:")
-    blocks.append(_paragraph("Q:", bold=True))
-    for rq in worksheet.reading_questions:
-        blocks.append(_numbered(rq.question))
+    # 4. Combined & Shuffled Vocabulary Cloze ("Blank:")
+    if is_multi:
+        random.shuffle(all_cloze_questions)
 
-    blocks.append(_divider())
-
-    # 4. Vocabulary Cloze ("Blank:")
-    blocks.append(_paragraph("Blank:", bold=True))
-    word_bank = " / ".join(sorted(item.word for item in worksheet.vocab_list))
+    blank_label = "Blank (Please make appropriate word forms according to the meaning of the sentence):" if is_multi else "Blank:"
+    blocks.append(_paragraph(blank_label, bold=True))
+    word_bank = " / ".join(sorted(all_vocab_words, key=str.lower))
     blocks.append(_paragraph(word_bank))
-    for cq in worksheet.cloze_questions:
+    for cq in all_cloze_questions:
         sentence = cq.sentence_with_blank.replace("______", "__________")
         blocks.append(_numbered(sentence))
 
     blocks.append(_divider())
 
     # 5. Teacher's Answer Key (Toggle block)
-    answer_children: list[dict] = [_paragraph("Q Answers (Verbatim Quotes):", bold=True)]
-    for rq in worksheet.reading_questions:
-        answer_children.append(_numbered(rq.exact_quote_answer))
-
     answer_children.append(_paragraph("Blank Answers:", bold=True))
-    for cq in worksheet.cloze_questions:
+    for cq in all_cloze_questions:
         answer_children.append(_numbered(cq.answer))
 
     blocks.append(
@@ -206,11 +234,19 @@ def export_to_notion(
         }
     )
 
+    # Determine Notion page title (allow empty string to leave title blank)
+    if page_title is not None:
+        final_title = page_title
+    elif is_multi:
+        final_title = " + ".join(w.article_title for w, _, _ in items)
+    else:
+        final_title = items[0][0].article_title
+
     page = notion.pages.create(
         parent={"page_id": parent_page_id},
         properties={
             "title": {
-                "title": [{"type": "text", "text": {"content": worksheet.article_title}}]
+                "title": _build_rich_text(final_title)
             }
         },
         children=blocks[:100],
@@ -221,3 +257,12 @@ def export_to_notion(
         notion.blocks.children.append(block_id=page_id, children=blocks[i : i + 100])
 
     return page["url"]
+
+
+def export_to_notion(
+    worksheet: Worksheet,
+    article_text: str,
+    article_blocks: list[ArticleBlock] | None = None,
+) -> str:
+    """Create a single-article Notion page (wrapper around export_combined_to_notion)."""
+    return export_combined_to_notion([(worksheet, article_text, article_blocks)])

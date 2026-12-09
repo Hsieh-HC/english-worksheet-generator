@@ -12,20 +12,24 @@ from src.generator import (
     load_learned_vocab,
     save_learned_vocab,
 )
-from src.notion_exporter import export_to_notion
+from src.notion_exporter import export_combined_to_notion
 
 
-def select_article_url() -> str:
-    """Let the user pick one or multiple BBC categories (or paste a custom URL)."""
+def select_article_urls() -> list[str]:
+    """Let the user pick one or multiple BBC articles (or paste custom URLs)."""
     categories = list(BBC_FEEDS.keys())
     print("\n=== English Worksheet Generator ===")
-    print("0. Paste a custom BBC article URL directly")
+    print("0. Paste custom BBC article URL(s) directly")
     for idx, cat in enumerate(categories, start=1):
         print(f"{idx}. Browse BBC category: {cat}")
 
     choice = input("\nSelect option(s) (e.g., 1 or 1,2,4): ").strip()
     if choice == "0":
-        return input("Paste BBC article URL: ").strip()
+        raw_urls = input("Paste BBC article URL(s) (separate multiple with commas): ").strip()
+        urls = [u.strip() for u in raw_urls.replace("\n", ",").split(",") if u.strip()]
+        if not urls:
+            raise ValueError("No URL provided.")
+        return urls
 
     # Parse multi-select input separated by commas or spaces
     tokens = choice.replace(",", " ").split()
@@ -61,59 +65,90 @@ def select_article_url() -> str:
         print(f"   Reason: {reason}")
         print(f"   URL: {article.url}")
 
-    pick = input("\nSelect an article number to generate worksheet: ").strip()
-    if not pick.isdigit() or not (1 <= int(pick) <= len(recommended)):
-        raise ValueError("Invalid article selection.")
+    pick = input("\nSelect article number(s) (e.g., 1 or 1,3 for combined worksheet): ").strip()
+    pick_tokens = pick.replace(",", " ").split()
+    selected_urls: list[str] = []
+    for tok in pick_tokens:
+        if not tok.isdigit() or not (1 <= int(tok) <= len(recommended)):
+            raise ValueError(f"Invalid article selection: '{tok}'")
+        url = recommended[int(tok) - 1][0].url
+        if url not in selected_urls:
+            selected_urls.append(url)
 
-    return recommended[int(pick) - 1][0].url
+    if not selected_urls:
+        raise ValueError("No articles selected.")
+    return selected_urls
 
 
 def main() -> None:
-    url = select_article_url()
+    urls = select_article_urls()
+    is_multi = len(urls) > 1
+    default_vocab = 5 if is_multi else 10
 
-    print("\nExtracting article blocks (text, headings, images)...")
-    extracted = extract_article(url)
-    article_text = extracted.text
-    img_count = sum(1 for b in extracted.blocks if b.type == "image")
-    print(f"Extracted {len(article_text.split())} words and {img_count} image(s).")
+    vocab_input = input(
+        f"\nTarget number of vocabulary items PER article [default: {default_vocab}]: "
+    ).strip()
+    target_vocab = int(vocab_input) if vocab_input.isdigit() else default_vocab
 
-    vocab_input = input("Target number of vocabulary items [default: 10]: ").strip()
-    target_vocab = int(vocab_input) if vocab_input.isdigit() else 10
+    excluded_words = set(load_learned_vocab())
+    print(f"Excluding {len(excluded_words)} previously learned words...")
 
-    learned_words = load_learned_vocab()
-    print(f"Excluding {len(learned_words)} previously learned words...")
+    export_items = []
+    all_new_words: list[str] = []
 
-    worksheet = generate_worksheet(
-        article_text=article_text,
-        target_vocab_count=target_vocab,
-        excluded_words=learned_words,
-    )
-    worksheet = enrich_vocab_with_gsat(worksheet)
-    if extracted.title:
-        worksheet.article_title = extracted.title
+    for idx, url in enumerate(urls, start=1):
+        print(f"\n[{idx}/{len(urls)}] Extracting article blocks (text, headings, images)...")
+        extracted = extract_article(url)
+        article_text = extracted.text
+        img_count = sum(1 for b in extracted.blocks if b.type == "image")
+        print(f"Extracted {len(article_text.split())} words and {img_count} image(s).")
+
+        print(f"[{idx}/{len(urls)}] Generating worksheet...")
+        worksheet = generate_worksheet(
+            article_text=article_text,
+            target_vocab_count=target_vocab,
+            excluded_words=list(excluded_words),
+        )
+        worksheet = enrich_vocab_with_gsat(worksheet)
+        if extracted.title:
+            worksheet.article_title = extracted.title
+
+        # Prevent subsequent articles from selecting the same vocabulary words
+        current_words = [item.word for item in worksheet.vocab_list]
+        all_new_words.extend(current_words)
+        excluded_words.update(w.lower() for w in current_words)
+
+        export_items.append((worksheet, article_text, extracted.blocks))
 
     # Save local JSON backup
     backup_path = Path("data/latest_worksheet.json")
+    backup_data = (
+        [w.model_dump() for w, _, _ in export_items]
+        if is_multi
+        else export_items[0][0].model_dump()
+    )
     backup_path.write_text(
-        json.dumps(worksheet.model_dump(), ensure_ascii=False, indent=2),
+        json.dumps(backup_data, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
 
+    # Ask user for a custom title for the Notion page
+    custom_title: str | None = None
+    if is_multi:
+        custom_title = input(
+            "\nEnter Notion page title (press Enter to leave blank): "
+        ).strip()
+
     print("\nExporting to Notion...")
-    notion_url = export_to_notion(
-        worksheet,
-        article_text,
-        article_blocks=extracted.blocks,
-    )
+    notion_url = export_combined_to_notion(export_items, page_title=custom_title)
     print(f"\nSuccess! Notion page created:\n{notion_url}")
 
     # Human-in-the-loop: only record learned vocab after teacher review
     confirm = input(
-        f"\nSave these {len(worksheet.vocab_list)} words to learned_vocab.json? [y/N]: "
+        f"\nSave these {len(all_new_words)} words to learned_vocab.json? [y/N]: "
     ).strip().lower()
     if confirm == "y":
-        new_words = [item.word for item in worksheet.vocab_list]
-        save_learned_vocab(new_words)
+        save_learned_vocab(all_new_words)
         print("Saved! These words will be excluded in future worksheets.")
     else:
         print("Skipped saving to learned_vocab.json.")
