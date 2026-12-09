@@ -97,6 +97,9 @@ ol.vocab-list li {
     color: #444;
     padding-left: 16px;
 }
+.article-break {
+    page-break-before: always;
+}
 .word-bank {
     border: 1px solid #999;
     background-color: #f9f9f9;
@@ -144,7 +147,8 @@ def build_worksheet_html(
     answer_parts: list[str] = []
 
     for idx, (worksheet, article_text, article_blocks) in enumerate(items, start=1):
-        parts.append(f'<h1 class="article-title">{_esc(worksheet.article_title)}</h1>')
+        title_class = "article-title article-break" if idx > 1 else "article-title"
+        parts.append(f'<h1 class="{title_class}">{_esc(worksheet.article_title)}</h1>')
 
         # 1. Article body
         if article_blocks:
