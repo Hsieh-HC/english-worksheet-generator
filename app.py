@@ -1,4 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
+from uuid import uuid4
+from pydantic import ValidationError
 import streamlit as st
 
 from src.fetcher import (
@@ -65,6 +68,11 @@ if "generated_items" not in st.session_state:
     # list of dicts: {"worksheet_dict": dict, "article_text": str, "article_blocks": list}
     st.session_state.generated_items = []
 
+if "generation_id" not in st.session_state:
+    st.session_state.generation_id = uuid4().hex
+if "recommendation_id" not in st.session_state:
+    st.session_state.recommendation_id = uuid4().hex
+
 st.title("BBC English Worksheet Generator")
 
 # ==========================================
@@ -98,6 +106,7 @@ with st.sidebar:
 
                     rec = filter_gsat_articles(raw_articles, top_k=5)
                     prefetched = _prefetch_articles([a.url for a, _ in rec])
+                    st.session_state.recommendation_id = uuid4().hex
                     st.session_state.recommended = [
                         (a, reason, prefetched.get(a.url)) for a, reason in rec
                     ]
@@ -112,7 +121,7 @@ with st.sidebar:
                 )
                 checked = st.checkbox(
                     f"{art.title} {length_tag}",
-                    key=f"pick_{idx}",
+                    key=f"pick_{st.session_state.recommendation_id}_{art.url}",
                     help=reason,
                 )
                 if checked:
@@ -141,7 +150,7 @@ with st.sidebar:
                 min_value=1,
                 max_value=25,
                 value=default_each,
-                key=f"vocab_cnt_{idx}",
+                key=f"vocab_cnt_{st.session_state.generation_id}_{idx}_{url}",
             )
             vocab_counts.append(int(count))
 
@@ -178,6 +187,8 @@ with st.sidebar:
                 progress.progress(idx / len(selected_targets))
 
             st.session_state.generated_items = new_items
+            st.session_state.generation_id = uuid4().hex
+            st.session_state.pop("pdf_bundle", None)
             st.success("Generation complete! You can review and edit below.")
 
 # ==========================================
@@ -191,6 +202,8 @@ else:
 
     edited_export_items: list[tuple[Worksheet, str, list]] = []
     all_edited_words: list[str] = []
+    has_edit_errors = False
+    batch_id = st.session_state.generation_id
 
     for idx, entry in enumerate(st.session_state.generated_items):
         w_dict = entry["worksheet_dict"]
@@ -198,7 +211,7 @@ else:
             new_title = st.text_input(
                 "Article Title",
                 value=w_dict.get("article_title", ""),
-                key=f"title_{idx}",
+                key=f"title_{batch_id}_{idx}",
             )
 
             st.markdown("**Vocabulary List**")
@@ -206,7 +219,7 @@ else:
                 w_dict.get("vocab_list", []),
                 num_rows="dynamic",
                 use_container_width=True,
-                key=f"vocab_editor_{idx}",
+                key=f"vocab_editor_{batch_id}_{idx}",
             )
 
             st.markdown("**Reading Questions**")
@@ -214,7 +227,7 @@ else:
                 w_dict.get("reading_questions", []),
                 num_rows="dynamic",
                 use_container_width=True,
-                key=f"reading_editor_{idx}",
+                key=f"reading_editor_{batch_id}_{idx}",
             )
 
             st.markdown("**Cloze Questions (Blank)**")
@@ -222,7 +235,7 @@ else:
                 w_dict.get("cloze_questions", []),
                 num_rows="dynamic",
                 use_container_width=True,
-                key=f"cloze_editor_{idx}",
+                key=f"cloze_editor_{batch_id}_{idx}",
             )
 
             updated_dict = dict(w_dict)
@@ -231,7 +244,17 @@ else:
             updated_dict["reading_questions"] = _sanitize_rows(edited_reading)
             updated_dict["cloze_questions"] = _sanitize_rows(edited_cloze)
 
-            ws_obj = Worksheet.model_validate(updated_dict)
+            try:
+                ws_obj = Worksheet.model_validate(updated_dict)
+            except ValidationError as exc:
+                has_edit_errors = True
+                for error in exc.errors():
+                    location = ".".join(
+                        f"row {part + 1}" if isinstance(part, int) else str(part)
+                        for part in error["loc"]
+                    )
+                    st.error(f"Article {idx + 1} · {location}: {error['msg']}")
+                continue
             all_edited_words.extend(item.word for item in ws_obj.vocab_list)
             edited_export_items.append(
                 (ws_obj, entry["article_text"], entry["article_blocks"])
@@ -245,18 +268,30 @@ else:
         custom_page_title = st.text_input(
             "Custom Page Title (optional; leave blank for multi-article untitled / single-article default)",
             value="",
+            key=f"page_title_{batch_id}",
         )
     with col_img:
-        include_images = st.checkbox("Include Images in PDF", value=True)
+        include_images = st.checkbox("Include Images in PDF", value=True, key=f"images_{batch_id}")
 
     page_title_arg = custom_page_title.strip() if custom_page_title.strip() else (
         "" if len(edited_export_items) > 1 else None
     )
 
+    if has_edit_errors:
+        st.warning("Fix the field errors above before exporting or saving vocabulary. Reading Questions must contain exactly 3 rows.")
+
+    # Keep only PDFs for the current edited content and export options.
+    pdf_signature = sha256(repr((
+        batch_id, edited_export_items, custom_page_title.strip(), include_images
+    )).encode("utf-8")).hexdigest()
+    bundle = st.session_state.get("pdf_bundle")
+    if has_edit_errors or (bundle and bundle["signature"] != pdf_signature):
+        st.session_state.pop("pdf_bundle", None)
+
     c1, c2, c3, c4 = st.columns(4)
 
     with c1:
-        if st.button("Export to Notion", type="primary", use_container_width=True):
+        if st.button("Export to Notion", type="primary", use_container_width=True, disabled=has_edit_errors, key=f"notion_{batch_id}"):
             with st.spinner("Exporting to Notion..."):
                 url = export_combined_to_notion(
                     edited_export_items,
@@ -265,39 +300,45 @@ else:
             st.success(f"Created! [Open Notion Page]({url})")
 
     with c2:
-        student_pdf = export_combined_to_pdf_bytes(
-            edited_export_items,
-            page_title=custom_page_title.strip() or None,
-            include_answers=False,
-            include_images=include_images,
-        )
-        st.download_button(
-            "Download Student PDF",
-            data=student_pdf,
-            file_name="worksheet_student.pdf",
-            mime="application/pdf",
-            use_container_width=True,
-        )
+        if st.button("Generate PDFs", use_container_width=True, disabled=has_edit_errors, key=f"pdf_{batch_id}"):
+            with st.spinner("Generating student and teacher PDFs..."):
+                student_pdf = export_combined_to_pdf_bytes(
+                    edited_export_items,
+                    page_title=custom_page_title.strip() or None,
+                    include_answers=False,
+                    include_images=include_images,
+                )
+                teacher_pdf = export_combined_to_pdf_bytes(
+                    edited_export_items,
+                    page_title=custom_page_title.strip() or None,
+                    include_answers=True,
+                    include_images=include_images,
+                )
+                st.session_state.pdf_bundle = {
+                    "signature": pdf_signature,
+                    "student": student_pdf,
+                    "teacher": teacher_pdf,
+                }
 
     with c3:
-        teacher_pdf = export_combined_to_pdf_bytes(
-            edited_export_items,
-            page_title=custom_page_title.strip() or None,
-            include_answers=True,
-            include_images=include_images,
-        )
-        st.download_button(
-            "Download Teacher PDF",
-            data=teacher_pdf,
-            file_name="worksheet_teacher.pdf",
-            mime="application/pdf",
-            use_container_width=True,
-        )
+        bundle = st.session_state.get("pdf_bundle")
+        if bundle and not has_edit_errors:
+            for edition in ("student", "teacher"):
+                st.download_button(
+                    f"Download {edition.title()} PDF",
+                    data=bundle[edition],
+                    file_name=f"worksheet_{edition}.pdf",
+                    mime="application/pdf",
+                    use_container_width=True,
+                    key=f"download_{edition}_{batch_id}",
+                )
 
     with c4:
         if st.button(
             f"Save {len(all_edited_words)} Vocab to History",
             use_container_width=True,
+            disabled=has_edit_errors,
+            key=f"history_{batch_id}",
         ):
             save_learned_vocab(all_edited_words)
             st.success("Saved to learned_vocab.json!")

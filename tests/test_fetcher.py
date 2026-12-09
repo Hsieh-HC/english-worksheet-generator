@@ -30,3 +30,29 @@ def test_clean_article_text_removes_more_like_this_and_footer():
     assert "Follow us on Instagram" not in cleaned
     assert "First paragraph of the article." in cleaned
     assert "Second paragraph of the article." in cleaned
+
+@pytest.mark.parametrize("title", ["The science of reward", "Industrial innovation", "A warm day"])
+def test_political_keywords_do_not_match_inside_words(title):
+    from src.fetcher import is_non_political_topic
+    assert is_non_political_topic(title, "")
+
+
+@pytest.mark.parametrize("title", ["WAR breaks out", "A president speaks", "The prime minister", "A war-related report"])
+def test_political_keywords_match_whole_words(title):
+    from src.fetcher import is_non_political_topic
+    assert not is_non_political_topic(title, "")
+
+
+def test_filter_deduplicates_indices_and_enforces_limit(monkeypatch):
+    from unittest.mock import MagicMock
+    from src.fetcher import ArticleEntry, ArticleFilterResult, SelectedArticle, filter_gsat_articles
+    client = MagicMock()
+    client.beta.chat.completions.parse.return_value.choices[0].message.parsed = ArticleFilterResult(
+        selected=[SelectedArticle(index=i, reason=str(i)) for i in (0, 2, 2, 99, 1, 3)]
+    )
+    monkeypatch.setattr("src.fetcher.OpenAI", lambda **kwargs: client)
+    articles = [ArticleEntry(str(i), str(i), "", "") for i in range(3)]
+    assert filter_gsat_articles(articles, top_k=2) == [(articles[1], "2"), (articles[0], "1")]
+    client.reset_mock()
+    assert filter_gsat_articles(articles, top_k=0) == []
+    client.beta.chat.completions.parse.assert_not_called()

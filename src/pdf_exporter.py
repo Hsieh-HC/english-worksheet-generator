@@ -1,11 +1,9 @@
 import html
-import random
-import re
 from pathlib import Path
 from weasyprint import HTML
 from src.fetcher import ArticleBlock
 from src.models import Worksheet
-from src.notion_exporter import _abbreviate_pos
+from src.export_utils import display_pos, clean_example, combined_cloze
 
 
 PDF_CSS = """
@@ -143,7 +141,6 @@ def build_worksheet_html(
         parts.append(f'<h1 class="page-title">{_esc(page_title)}</h1>')
 
     all_vocab_words: list[str] = []
-    all_cloze_questions = []
     answer_parts: list[str] = []
 
     for idx, (worksheet, article_text, article_blocks) in enumerate(items, start=1):
@@ -174,23 +171,18 @@ def build_worksheet_html(
         parts.append('<ol class="vocab-list">')
         for item in worksheet.vocab_list:
             all_vocab_words.append(item.word)
-            abbr_pos = _abbreviate_pos(item.part_of_speech)
-            if abbr_pos == "phr." or " " in item.word.strip():
+            abbr_pos = display_pos(item.word, item.part_of_speech)
+            if not abbr_pos:
                 header_line = f'<span class="vocab-word">{_esc(item.word)}</span>&nbsp;&nbsp;{_esc(item.chinese_meaning)}'
             else:
                 header_line = f'<span class="vocab-word">{_esc(item.word)}</span> ({_esc(abbr_pos)}) {_esc(item.chinese_meaning)}'
 
-            clean_example = re.sub(
-                r"[\s_\-—:：(\（]*[\u4e00-\u9fff].*$",
-                "",
-                item.extra_example,
-                flags=re.DOTALL,
-            ).strip()
+            example = clean_example(item.extra_example)
 
             parts.append(
                 f"<li>"
                 f"<div>{header_line}</div>"
-                f'<div class="vocab-example">例：{_esc(clean_example)}</div>'
+                f'<div class="vocab-example">例：{_esc(example)}</div>'
                 f'<div class="vocab-zh">{_esc(item.extra_example_zh)}</div>'
                 f"</li>"
             )
@@ -211,12 +203,8 @@ def build_worksheet_html(
             answer_parts.append(f"<li>{_esc(rq.exact_quote_answer)}</li>")
         answer_parts.append("</ol>")
 
-        all_cloze_questions.extend(worksheet.cloze_questions)
-
     # 4. Combined & shuffled cloze test
-    cloze_list = list(all_cloze_questions)
-    if is_multi and shuffle_cloze:
-        random.shuffle(cloze_list)
+    cloze_list = combined_cloze([w for w, _, _ in items], shuffle=shuffle_cloze)
 
     blank_label = (
         "Blank (Please make appropriate word forms according to the meaning of the sentence):"

@@ -1,8 +1,7 @@
 import os
-import re
-import random
 from dotenv import load_dotenv
 from notion_client import Client
+from src.export_utils import display_pos, clean_example, combined_cloze
 from src.models import Worksheet
 from src.fetcher import ArticleBlock
 
@@ -15,7 +14,7 @@ def _heading(level: int, text: str) -> dict:
     return {
         "object": "block",
         "type": key,
-        key: {"rich_text": [{"type": "text", "text": {"content": text}}]},
+        key: {"rich_text": _build_rich_text(text)},
     }
 
 
@@ -88,25 +87,6 @@ def _quote(text: str) -> dict:
         },
     }
 
-def _abbreviate_pos(pos: str) -> str:
-    """Deterministically normalize part of speech to standard abbreviations."""
-    p = pos.strip().lower()
-    mapping = {
-        "noun": "n.",
-        "verb": "v.",
-        "adjective": "adj.",
-        "adverb": "adv.",
-        "preposition": "prep.",
-        "conjunction": "conj.",
-        "phrase": "phr.",
-        "idiom": "phr.",
-    }
-    for full, abbr in mapping.items():
-        if p.startswith(full):
-            return abbr
-    return pos.strip()
-
-
 def export_combined_to_notion(
     items: list[tuple[Worksheet, str, list[ArticleBlock] | None]],
     page_title: str | None = None,
@@ -125,7 +105,7 @@ def export_combined_to_notion(
     is_multi = len(items) > 1
 
     all_vocab_words: list[str] = []
-    all_cloze_questions = []
+    all_cloze_questions = combined_cloze([w for w, _, _ in items])
     answer_children: list[dict] = []
 
     for idx, (worksheet, article_text, article_blocks) in enumerate(items, start=1):
@@ -155,22 +135,17 @@ def export_combined_to_notion(
         # 2. Vocabulary List
         for item in worksheet.vocab_list:
             all_vocab_words.append(item.word)
-            abbr_pos = _abbreviate_pos(item.part_of_speech)
-            if abbr_pos == "phr." or " " in item.word.strip():
+            abbr_pos = display_pos(item.word, item.part_of_speech)
+            if not abbr_pos:
                 header_line = f"{item.word}    {item.chinese_meaning}"
             else:
                 header_line = f"{item.word} ({abbr_pos}) {item.chinese_meaning}"
 
-            clean_example = re.sub(
-                r"[\s_\-—:：(\（]*[\u4e00-\u9fff].*$",
-                "",
-                item.extra_example,
-                flags=re.DOTALL,
-            ).strip()
+            example = clean_example(item.extra_example)
 
             vocab_text = (
                 f"{header_line}\n"
-                f"例：{clean_example}\n"
+                f"例：{example}\n"
                 f"\t{item.extra_example_zh}"
             )
             blocks.append(_numbered(vocab_text))
@@ -178,8 +153,7 @@ def export_combined_to_notion(
         blocks.append(_divider())
 
         # 3. Reading Questions
-        q_label = f"Q:" if is_multi else "Q:"
-        blocks.append(_paragraph(q_label, bold=True))
+        blocks.append(_paragraph("Q:", bold=True))
         for rq in worksheet.reading_questions:
             blocks.append(_numbered(rq.question))
 
@@ -195,13 +169,7 @@ def export_combined_to_notion(
         for rq in worksheet.reading_questions:
             answer_children.append(_numbered(rq.exact_quote_answer))
 
-        # Collect cloze questions for the mixed test at the end
-        all_cloze_questions.extend(worksheet.cloze_questions)
-
     # 4. Combined & Shuffled Vocabulary Cloze ("Blank:")
-    if is_multi:
-        random.shuffle(all_cloze_questions)
-
     blank_label = "Blank (Please make appropriate word forms according to the meaning of the sentence):" if is_multi else "Blank:"
     blocks.append(_paragraph(blank_label, bold=True))
     word_bank = " / ".join(sorted(all_vocab_words, key=str.lower))

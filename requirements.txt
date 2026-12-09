@@ -8,3 +8,5 @@ notion-client>=2.2.0
 python-dotenv>=1.0.0
 pypdf>=4.0.0
 pytest>=8.0.0
+streamlit>=1.32.0
+weasyprint>=62.0

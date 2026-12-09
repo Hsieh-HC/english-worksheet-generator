@@ -69,7 +69,7 @@ def is_readable_article_url(url: str) -> bool:
 def is_non_political_topic(title: str, summary: str) -> bool:
     """Fast keyword check to exclude obvious politics, crime, and breaking news."""
     combined = f"{title} {summary}".lower()
-    return not any(kw in combined for kw in EXCLUDED_KEYWORDS)
+    return not any(re.search(r"\b" + re.escape(kw) + r"\b", combined) for kw in EXCLUDED_KEYWORDS)
 
 
 def fetch_rss_articles(
@@ -115,7 +115,7 @@ def filter_gsat_articles(
     model: str = "gemma4:e4b",
 ) -> list[tuple[ArticleEntry, str]]:
     """Use local Ollama to pick evergreen, GSAT-style informative articles."""
-    if not articles:
+    if not articles or top_k <= 0:
         return []
 
     client = OpenAI(base_url="http://localhost:11434/v1", api_key="ollama")
@@ -155,9 +155,13 @@ def filter_gsat_articles(
         return [(a, "Default selection") for a in articles[:top_k]]
 
     results: list[tuple[ArticleEntry, str]] = []
+    seen_indices: set[int] = set()
     for item in parsed.selected:
-        if 1 <= item.index <= len(articles):
+        if 1 <= item.index <= len(articles) and item.index not in seen_indices:
+            seen_indices.add(item.index)
             results.append((articles[item.index - 1], item.reason))
+            if len(results) >= top_k:
+                break
     return results
 
 def clean_article_text(text: str) -> str:
