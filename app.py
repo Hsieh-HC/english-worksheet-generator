@@ -1,4 +1,3 @@
-from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from uuid import uuid4
 from pydantic import ValidationError
@@ -7,48 +6,17 @@ import streamlit as st
 from src.fetcher import (
     BBC_FEEDS,
     ExtractedArticle,
-    extract_article,
-    fetch_rss_articles,
-    filter_gsat_articles,
 )
 from src.generator import (
-    enrich_vocab_with_gsat,
-    generate_worksheet,
     load_learned_vocab,
     save_learned_vocab,
 )
+from src.workflow import _format_length_tag, recommend_articles, generate_batch
 from src.models import Worksheet
 from src.notion_exporter import export_combined_to_notion
 from src.pdf_exporter import export_combined_to_pdf_bytes
 
 st.set_page_config(page_title="BBC English Worksheet Generator", layout="wide")
-
-
-def _prefetch_articles(urls: list[str]) -> dict[str, ExtractedArticle]:
-    """Download and parse articles concurrently to display word counts."""
-    results: dict[str, ExtractedArticle] = {}
-
-    def _safe_extract(u: str) -> tuple[str, ExtractedArticle | None]:
-        try:
-            return u, extract_article(u)
-        except Exception:
-            return u, None
-
-    with ThreadPoolExecutor(max_workers=5) as pool:
-        for url, extracted in pool.map(_safe_extract, urls):
-            if extracted is not None:
-                results[url] = extracted
-    return results
-
-
-def _format_length_tag(word_count: int) -> str:
-    if word_count < 650:
-        tier = "Short"
-    elif word_count < 1000:
-        tier = "Medium"
-    else:
-        tier = "Long"
-    return f"[{tier} · {word_count:,} words]"
 
 
 def _sanitize_rows(rows: list[dict]) -> list[dict]:
@@ -95,21 +63,8 @@ with st.sidebar:
                 st.warning("Please select at least one category.")
             else:
                 with st.spinner("Fetching RSS feeds and filtering with Ollama..."):
-                    raw_articles = []
-                    seen_urls: set[str] = set()
-                    per_cat_limit = 15 if len(categories) == 1 else 8
-                    for cat in categories:
-                        for art in fetch_rss_articles(category=cat, limit=per_cat_limit):
-                            if art.url not in seen_urls:
-                                seen_urls.add(art.url)
-                                raw_articles.append(art)
-
-                    rec = filter_gsat_articles(raw_articles, top_k=5)
-                    prefetched = _prefetch_articles([a.url for a, _ in rec])
+                    st.session_state.recommended = recommend_articles(categories)
                     st.session_state.recommendation_id = uuid4().hex
-                    st.session_state.recommended = [
-                        (a, reason, prefetched.get(a.url)) for a, reason in rec
-                    ]
 
         if st.session_state.recommended:
             st.subheader("Recommended")
@@ -158,38 +113,29 @@ with st.sidebar:
         if not selected_targets:
             st.warning("Please select or paste at least one article.")
         else:
-            excluded_words = set(load_learned_vocab())
-            new_items = []
             progress = st.progress(0)
-
-            for idx, ((url, cached), target_vocab) in enumerate(
-                zip(selected_targets, vocab_counts), start=1
-            ):
-                with st.spinner(f"[{idx}/{len(selected_targets)}] Generating worksheet..."):
-                    extracted = cached if cached is not None else extract_article(url)
-                    worksheet = generate_worksheet(
-                        article_text=extracted.text,
-                        target_vocab_count=target_vocab,
-                        excluded_words=list(excluded_words),
-                    )
-                    worksheet = enrich_vocab_with_gsat(worksheet)
-                    if extracted.title:
-                        worksheet.article_title = extracted.title
-
-                    excluded_words.update(item.word.lower() for item in worksheet.vocab_list)
-                    new_items.append(
-                        {
-                            "worksheet_dict": worksheet.model_dump(),
-                            "article_text": extracted.text,
-                            "article_blocks": extracted.blocks,
-                        }
-                    )
-                progress.progress(idx / len(selected_targets))
+            with st.spinner("Generating worksheets..."):
+                batch = generate_batch(
+                    selected_targets, vocab_counts, load_learned_vocab(),
+                    progress_callback=lambda done, total: progress.progress(done / total),
+                )
+            new_items = [
+                {
+                    "worksheet_dict": item.result.worksheet.model_dump(),
+                    "article_text": item.article.text,
+                    "article_blocks": item.article.blocks,
+                    "validation_errors": item.result.validation_errors,
+                }
+                for item in batch
+            ]
 
             st.session_state.generated_items = new_items
             st.session_state.generation_id = uuid4().hex
             st.session_state.pop("pdf_bundle", None)
-            st.success("Generation complete! You can review and edit below.")
+            if any(item["validation_errors"] for item in new_items):
+                st.warning("Generation complete with validation errors. Please manually review the warnings below.")
+            else:
+                st.success("Generation complete! You can review and edit below.")
 
 # ==========================================
 # Main Area: Live Editor & Export
@@ -208,6 +154,9 @@ else:
     for idx, entry in enumerate(st.session_state.generated_items):
         w_dict = entry["worksheet_dict"]
         with st.expander(f"Article {idx + 1}: {w_dict.get('article_title', '')}", expanded=True):
+            if entry.get("validation_errors"):
+                st.warning("Generation validation warnings — please check manually:\n\n" +
+                           "\n".join(f"- {error}" for error in entry["validation_errors"]))
             new_title = st.text_input(
                 "Article Title",
                 value=w_dict.get("article_title", ""),

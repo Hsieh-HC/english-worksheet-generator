@@ -31,7 +31,7 @@ Notion API Exporter (Formatted Article + Custom Worksheet + Toggle Answer Key)
 
 - Faithful Article Extraction: Preserve exact headlines, subheadings, pull quotes, and all inline images with captions while stripping "More like this" recommendations and footers.
 
-- Zero-Hallucination Agent Loop: Use a rule-based Python validator to verify that every reading comprehension answer appears verbatim in the original article and ends with proper punctuation. If validation fails, specific error messages are sent back to the LLM to self-correct (up to 3 retries); if still failing, the last output is returned for manual review.
+- Validated Generation Loop: Use a rule-based Python validator to verify that every reading comprehension answer appears verbatim in the original article and ends with proper punctuation. If validation fails, specific error messages are sent back to the LLM to self-correct (up to 3 retries); if still failing, the last output is returned for manual review.
 
 - Official Taiwan GSAT Vocabulary Tagging: Use `spaCy` lemmatization paired with a 6,140-word dictionary parsed from the official CEEC 108-curriculum vocabulary list (Levels 1–6).
 
@@ -45,7 +45,7 @@ Notion API Exporter (Formatted Article + Custom Worksheet + Toggle Answer Key)
 
 - Ollama running locally with `gemma4:e4b` pulled (`ollama pull gemma4:e4b`)
 
-- A Notion Internal Integration connected to a target parent page
+- A Notion Internal Integration connected to a target parent page (only for Notion export)
 
 ## Setup
 
@@ -61,10 +61,41 @@ cp .env.example .env
 
 ## Usage
 
+Start the Streamlit web app:
+```bash
+streamlit run app.py
+```
+Browse BBC categories or paste article URLs. Select two (or more) articles to
+combine into one worksheet and set a separate vocabulary count for each article.
+Vocabulary selected earlier in the batch is excluded from subsequent generation.
+Edit vocabulary, reading questions, cloze questions, and titles directly in the
+browser before exporting to Notion or downloading separate **student and teacher
+PDFs** (without / with answers). PDF images are optional. Save reviewed vocabulary
+to history when ready.
+
+On Debian/Ubuntu Linux, install Chinese fonts for WeasyPrint PDF output:
+```bash
+sudo apt install fonts-noto-cjk
+```
+If WeasyPrint reports a missing HarfBuzz subset library, optionally install
+`sudo apt install libharfbuzz-subset0` (package availability depends on your distro).
+
+
 Run the interactive CLI:
 ```bash
 python -m src.main
 ```
+The CLI supports category browsing, custom URLs, multiple articles (including a
+two-article combined worksheet), and per-article vocabulary counts. It saves a JSON
+backup to `data/latest_worksheet.json`, exports to Notion, and asks before saving
+vocabulary history. Use the web app for online editing and student/teacher PDF
+export.
+
+Both interfaces retain and display unresolved validation warnings after the final
+generation attempt. Review these items manually before using the worksheet;
+warnings do not prevent export. Web warnings describe the original generation
+and remain visible while editing.
+
 Run the test suite:
 ```bash
 python -m pytest

@@ -72,10 +72,11 @@ def test_invalid_editor_rows_disable_exports_without_crashing(export_items, monk
 
 def test_new_generation_does_not_reuse_title_state(export_items, monkeypatch):
     from src.fetcher import ExtractedArticle
-    monkeypatch.setattr("src.generator.generate_worksheet", lambda **kwargs: export_items[0][0].model_copy(deep=True))
-    monkeypatch.setattr("src.generator.enrich_vocab_with_gsat", lambda ws: ws)
+    from src.generator import GenerationResult
+    monkeypatch.setattr("src.workflow.generate_worksheet_with_report", lambda **kwargs: GenerationResult(export_items[0][0].model_copy(deep=True), [], 1))
+    monkeypatch.setattr("src.workflow.enrich_vocab_with_gsat", lambda ws: ws)
     monkeypatch.setattr("src.generator.load_learned_vocab", lambda: [])
-    monkeypatch.setattr("src.fetcher.extract_article", lambda url: ExtractedArticle("New article", "New body", []))
+    monkeypatch.setattr("src.workflow.extract_article", lambda url: ExtractedArticle("New article", "New body", []))
     pdf = MagicMock()
     monkeypatch.setattr("src.pdf_exporter.export_combined_to_pdf_bytes", pdf)
     app = setup_app(export_items).run()
@@ -88,3 +89,26 @@ def test_new_generation_does_not_reuse_title_state(export_items, monkeypatch):
     assert batch != "batch1"
     assert app.text_input(key=f"title_{batch}_0").value == "New article"
     pdf.assert_not_called()
+
+
+def test_generation_validation_warnings_persist(export_items, monkeypatch):
+    from src.fetcher import ExtractedArticle
+    from src.generator import GenerationResult
+    from src.workflow import BatchItem
+    error = "Reading answer is not an exact quote."
+    monkeypatch.setattr("src.workflow.generate_batch", lambda *args, **kwargs: [
+        BatchItem(ExtractedArticle("Article", "Body", []),
+                  GenerationResult(export_items[0][0], [error], 3))
+    ])
+    monkeypatch.setattr("src.generator.load_learned_vocab", lambda: [])
+    app = AppTest.from_file(str(APP)).run()
+    app.radio[0].set_value("Paste Custom URL(s)").run()
+    app.text_area[0].set_value("https://www.bbc.com/example").run()
+    next(button for button in app.button if button.label == "Generate Worksheet").click().run()
+    assert not app.exception
+    assert any("Generation complete with validation errors" in warning.value for warning in app.warning)
+    assert not app.success
+    assert app.session_state["generated_items"][0]["validation_errors"] == [error]
+    assert error in app.expander[0].warning[0].value
+    app.run()
+    assert error in app.expander[0].warning[0].value

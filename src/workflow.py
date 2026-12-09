@@ -1,0 +1,86 @@
+"""Shared article selection and generation for the CLI and Streamlit UI."""
+from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from src.fetcher import ExtractedArticle, extract_article, fetch_rss_articles, filter_gsat_articles
+from src.generator import GenerationResult, generate_worksheet_with_report, enrich_vocab_with_gsat
+
+
+def _prefetch_articles(urls: list[str]) -> dict[str, ExtractedArticle]:
+    """Download and parse multiple articles concurrently so we can display word counts."""
+    results: dict[str, ExtractedArticle] = {}
+
+    def _safe_extract(u: str) -> tuple[str, ExtractedArticle | None]:
+        try:
+            return u, extract_article(u)
+        except Exception:
+            return u, None
+
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        for url, extracted in pool.map(_safe_extract, urls):
+            if extracted is not None:
+                results[url] = extracted
+    return results
+
+
+def _format_length_tag(word_count: int) -> str:
+    """Return a clear length label for quick short vs. long article selection."""
+    if word_count < 650:
+        tier = "Short"
+    elif word_count < 1000:
+        tier = "Medium"
+    else:
+        tier = "Long"
+    return f"[{tier} · {word_count:,} words]"
+
+
+def recommend_articles(categories: list[str]):
+    raw_articles = []
+    seen_urls: set[str] = set()
+    per_cat_limit = 15 if len(categories) == 1 else 8
+    for category in categories:
+        for article in fetch_rss_articles(category=category, limit=per_cat_limit):
+            if article.url not in seen_urls:
+                seen_urls.add(article.url)
+                raw_articles.append(article)
+    recommended = filter_gsat_articles(raw_articles, top_k=5)
+    prefetched = _prefetch_articles([article.url for article, _ in recommended])
+    return [(article, reason, prefetched.get(article.url)) for article, reason in recommended]
+
+
+@dataclass
+class BatchItem:
+    article: ExtractedArticle
+    result: GenerationResult
+
+
+def generate_batch(
+    selected_articles: list[tuple[str, ExtractedArticle | None]],
+    vocab_counts: list[int],
+    excluded_words: list[str] | None = None,
+    progress_callback: Callable[[int, int], None] | None = None,
+) -> list[BatchItem]:
+    """Generate sequentially, excluding earlier articles' vocabulary.
+
+    The optional callback receives (completed articles, total articles).
+    """
+    if len(selected_articles) != len(vocab_counts):
+        raise ValueError("Each article must have a vocabulary count")
+    excluded = {word.lower() for word in (excluded_words or [])}
+    items = []
+    for (url, cached), count in zip(selected_articles, vocab_counts):
+        article = cached if cached is not None else extract_article(url)
+        result = generate_worksheet_with_report(
+            article_text=article.text,
+            target_vocab_count=count,
+            excluded_words=sorted(excluded),
+        )
+        result.worksheet = enrich_vocab_with_gsat(result.worksheet)
+        if article.title:
+            result.worksheet.article_title = article.title
+        excluded.update(item.word.lower() for item in result.worksheet.vocab_list)
+        items.append(BatchItem(article, result))
+        if progress_callback is not None:
+            progress_callback(len(items), len(selected_articles))
+    return items

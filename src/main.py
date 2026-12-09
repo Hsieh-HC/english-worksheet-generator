@@ -3,46 +3,13 @@ from pathlib import Path
 from src.fetcher import (
     BBC_FEEDS,
     ExtractedArticle,
-    extract_article,
-    fetch_rss_articles,
-    filter_gsat_articles,
 )
 from src.generator import (
-    enrich_vocab_with_gsat,
-    generate_worksheet,
     load_learned_vocab,
     save_learned_vocab,
 )
 from src.notion_exporter import export_combined_to_notion
-from concurrent.futures import ThreadPoolExecutor
-
-
-def _prefetch_articles(urls: list[str]) -> dict[str, ExtractedArticle]:
-    """Download and parse multiple articles concurrently so we can display word counts."""
-    results: dict[str, ExtractedArticle] = {}
-
-    def _safe_extract(u: str) -> tuple[str, ExtractedArticle | None]:
-        try:
-            return u, extract_article(u)
-        except Exception:
-            return u, None
-
-    with ThreadPoolExecutor(max_workers=5) as pool:
-        for url, extracted in pool.map(_safe_extract, urls):
-            if extracted is not None:
-                results[url] = extracted
-    return results
-
-
-def _format_length_tag(word_count: int) -> str:
-    """Return a clear length label for quick short vs. long article selection."""
-    if word_count < 650:
-        tier = "Short"
-    elif word_count < 1000:
-        tier = "Medium"
-    else:
-        tier = "Long"
-    return f"[{tier} · {word_count:,} words]"
+from src.workflow import _format_length_tag, recommend_articles, generate_batch
 
 
 def select_articles() -> list[tuple[str, ExtractedArticle | None]]:
@@ -74,26 +41,12 @@ def select_articles() -> list[tuple[str, ExtractedArticle | None]]:
         raise ValueError("No categories selected.")
 
     print(f"\nFetching & filtering GSAT-friendly articles from: {', '.join(selected_categories)}...")
-    raw_articles = []
-    seen_urls: set[str] = set()
-    per_cat_limit = 15 if len(selected_categories) == 1 else 8
-
-    for cat in selected_categories:
-        for art in fetch_rss_articles(category=cat, limit=per_cat_limit):
-            if art.url not in seen_urls:
-                seen_urls.add(art.url)
-                raw_articles.append(art)
-
-    recommended = filter_gsat_articles(raw_articles, top_k=5)
+    recommended = recommend_articles(selected_categories)
     if not recommended:
         raise RuntimeError("No suitable articles found. Try different categories.")
 
-    print("Checking article lengths...")
-    prefetched = _prefetch_articles([art.url for art, _ in recommended])
-
     print("\nRecommended Articles:")
-    for idx, (article, reason) in enumerate(recommended, start=1):
-        cached = prefetched.get(article.url)
+    for idx, (article, reason, cached) in enumerate(recommended, start=1):
         length_tag = (
             _format_length_tag(len(cached.text.split()))
             if cached
@@ -113,7 +66,7 @@ def select_articles() -> list[tuple[str, ExtractedArticle | None]]:
         url = recommended[int(tok) - 1][0].url
         if url not in seen_selected:
             seen_selected.add(url)
-            selected.append((url, prefetched.get(url)))
+            selected.append((url, recommended[int(tok) - 1][2]))
 
     if not selected:
         raise ValueError("No articles selected.")
@@ -159,34 +112,20 @@ def main() -> None:
     excluded_words = set(load_learned_vocab())
     print(f"Excluding {len(excluded_words)} previously learned words...")
 
-    export_items = []
-    all_new_words: list[str] = []
-
-    for idx, ((url, cached_article), target_vocab) in enumerate(
-        zip(selected_articles, vocab_counts), start=1
-    ):
-        print(f"\n[{idx}/{num_articles}] Preparing article...")
-        extracted = cached_article if cached_article is not None else extract_article(url)
-        article_text = extracted.text
-        img_count = sum(1 for b in extracted.blocks if b.type == "image")
-        print(f"Using {len(article_text.split())} words and {img_count} image(s).")
-
-        print(f"[{idx}/{num_articles}] Generating worksheet ({target_vocab} vocab items)...")
-        worksheet = generate_worksheet(
-            article_text=article_text,
-            target_vocab_count=target_vocab,
-            excluded_words=list(excluded_words),
-        )
-        worksheet = enrich_vocab_with_gsat(worksheet)
-        if extracted.title:
-            worksheet.article_title = extracted.title
-
-        # Prevent subsequent articles from selecting the same vocabulary words
-        current_words = [item.word for item in worksheet.vocab_list]
-        all_new_words.extend(current_words)
-        excluded_words.update(w.lower() for w in current_words)
-
-        export_items.append((worksheet, article_text, extracted.blocks))
+    batch = generate_batch(
+        selected_articles, vocab_counts, list(excluded_words),
+        progress_callback=lambda done, total: print(f"[{done}/{total}] Worksheet generated."),
+    )
+    export_items = [
+        (item.result.worksheet, item.article.text, item.article.blocks) for item in batch
+    ]
+    all_new_words = [word.word for item in batch for word in item.result.worksheet.vocab_list]
+    for idx, item in enumerate(batch, start=1):
+        if item.result.validation_errors:
+            print(f"\nWARNING: Article {idx}: {item.result.worksheet.article_title} "
+                  f"still has validation errors after {item.result.attempts} attempts. Please review:")
+            for error in item.result.validation_errors:
+                print(f"  - {error}")
 
     # Save local JSON backup
     backup_path = Path("data/latest_worksheet.json")

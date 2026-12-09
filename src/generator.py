@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 import json
 import random
 import re
@@ -13,6 +14,12 @@ from src.analyzer import (
 from src.validator import validate_worksheet
 from src.exporter import export_worksheets
 from src.notion_exporter import export_to_notion
+
+@dataclass
+class GenerationResult:
+    worksheet: Worksheet
+    validation_errors: list[str]
+    attempts: int
 
 SYSTEM_PROMPT = """You are an experienced English teacher in Taiwan designing reading worksheets for 11th-grade high school students (CEFR B1-B2, preparing for GSAT / 學測).
 
@@ -85,14 +92,16 @@ def enrich_vocab_with_gsat(worksheet: Worksheet) -> Worksheet:
     return worksheet
 
 
-def generate_worksheet(
+def generate_worksheet_with_report(
     article_text: str,
     target_vocab_count: int = 10,
     excluded_words: list[str] | None = None,
     model: str = "gemma4:e4b",
     max_retries: int = 3,
-) -> Worksheet:
-    """Generate a worksheet using an Evaluator-Optimizer Agent Loop."""
+) -> GenerationResult:
+    """Generate a worksheet and retain the final validation report."""
+    if max_retries < 1:
+        raise ValueError("max_retries must be at least 1")
     client = OpenAI(
         base_url="http://localhost:11434/v1",
         api_key="ollama",
@@ -157,7 +166,7 @@ def generate_worksheet(
         if not errors:
             print(f"Validation passed on attempt {attempt}!")
             random.shuffle(worksheet.cloze_questions)
-            return worksheet
+            return GenerationResult(worksheet, [], attempt)
 
         print(f"Validation failed on attempt {attempt} with {len(errors)} error(s):")
         for err in errors:
@@ -182,7 +191,20 @@ def generate_worksheet(
     print("Warning: Max retries reached. Returning the last generated worksheet for manual review.")
     assert last_worksheet is not None
     random.shuffle(last_worksheet.cloze_questions)
-    return last_worksheet
+    return GenerationResult(last_worksheet, errors, max_retries)
+
+
+def generate_worksheet(
+    article_text: str,
+    target_vocab_count: int = 10,
+    excluded_words: list[str] | None = None,
+    model: str = "gemma4:e4b",
+    max_retries: int = 3,
+) -> Worksheet:
+    """Compatibility wrapper returning only the worksheet."""
+    return generate_worksheet_with_report(
+        article_text, target_vocab_count, excluded_words, model, max_retries
+    ).worksheet
 
 
 if __name__ == "__main__":
