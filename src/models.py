@@ -3,6 +3,7 @@ from pydantic import BaseModel, Field
 
 
 class VocabItem(BaseModel):
+    """Describe a vocabulary item with bilingual examples and proficiency levels."""
     word: str = Field(..., description="Target English word (base/lemma form) or phrase.")
     part_of_speech: str = Field(
         ...,
@@ -34,6 +35,7 @@ class VocabItem(BaseModel):
     )
 
 class ReadingQuestion(BaseModel):
+    """Pair a comprehension question with a verbatim article answer."""
     question: str = Field(
         ..., description="Short-answer reading comprehension question in English."
     )
@@ -44,6 +46,7 @@ class ReadingQuestion(BaseModel):
 
 
 class ClozeQuestion(BaseModel):
+    """Pair a fill-in-the-blank sentence with its expected answer."""
     sentence_with_blank: str = Field(
         ..., description="English fill-in-the-blank sentence using '______' for the blank."
     )
@@ -53,6 +56,7 @@ class ClozeQuestion(BaseModel):
 
 
 class Worksheet(BaseModel):
+    """Collect article metadata, vocabulary, and validated question lists."""
     article_title: str = Field(..., description="Title of the BBC article.")
     image_url: Optional[str] = Field(
         default=None, description="Optional cover image URL for the article."

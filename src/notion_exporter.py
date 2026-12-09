@@ -91,7 +91,19 @@ def export_combined_to_notion(
     items: list[tuple[Worksheet, str, list[ArticleBlock] | None]],
     page_title: str | None = None,
 ) -> str:
-    """Create a Notion page for one or multiple articles with a mixed cloze test."""
+    """Create a Notion page with articles, vocabulary, questions, and an answer key.
+
+    Args:
+        items: Worksheet, fallback article text, and optional structured blocks.
+        page_title: Explicit title, including an empty string for no title.
+            None derives the title from the worksheets.
+
+    Returns:
+        The URL of the created Notion page.
+
+    Raises:
+        ValueError: If items is empty or Notion credentials are missing.
+    """
     if not items:
         raise ValueError("At least one article is required to export.")
 
@@ -109,11 +121,9 @@ def export_combined_to_notion(
     answer_children: list[dict] = []
 
     for idx, (worksheet, article_text, article_blocks) in enumerate(items, start=1):
-        # Add an article header when combining multiple articles
         if is_multi:
             blocks.append(_heading(1, f"{worksheet.article_title}"))
 
-        # 1. Full Article
         if article_blocks:
             for b in article_blocks:
                 if b.type == "heading":
@@ -132,7 +142,6 @@ def export_combined_to_notion(
 
         blocks.append(_divider())
 
-        # 2. Vocabulary List
         for item in worksheet.vocab_list:
             all_vocab_words.append(item.word)
             abbr_pos = display_pos(item.word, item.part_of_speech)
@@ -152,14 +161,12 @@ def export_combined_to_notion(
 
         blocks.append(_divider())
 
-        # 3. Reading Questions
         blocks.append(_paragraph("Q:", bold=True))
         for rq in worksheet.reading_questions:
             blocks.append(_numbered(rq.question))
 
         blocks.append(_divider())
 
-        # Collect reading answers for the Answer Key
         ans_label = (
             f"Article {idx} Q Answers (Verbatim Quotes):"
             if is_multi
@@ -169,7 +176,6 @@ def export_combined_to_notion(
         for rq in worksheet.reading_questions:
             answer_children.append(_numbered(rq.exact_quote_answer))
 
-    # 4. Combined & Shuffled Vocabulary Cloze ("Blank:")
     blank_label = "Blank (Please make appropriate word forms according to the meaning of the sentence):" if is_multi else "Blank:"
     blocks.append(_paragraph(blank_label, bold=True))
     word_bank = " / ".join(sorted(all_vocab_words, key=str.lower))
@@ -180,7 +186,6 @@ def export_combined_to_notion(
 
     blocks.append(_divider())
 
-    # 5. Teacher's Answer Key (Toggle block)
     answer_children.append(_paragraph("Blank Answers:", bold=True))
     for cq in all_cloze_questions:
         answer_children.append(_numbered(cq.answer))
@@ -210,6 +215,7 @@ def export_combined_to_notion(
     else:
         final_title = items[0][0].article_title
 
+    # Notion accepts at most 100 child blocks per request.
     page = notion.pages.create(
         parent={"page_id": parent_page_id},
         properties={
@@ -232,5 +238,14 @@ def export_to_notion(
     article_text: str,
     article_blocks: list[ArticleBlock] | None = None,
 ) -> str:
-    """Create a single-article Notion page (wrapper around export_combined_to_notion)."""
+    """Create a Notion page for a single worksheet and return its URL.
+
+    Args:
+        worksheet: Worksheet to publish.
+        article_text: Fallback text when structured blocks are absent.
+        article_blocks: Optional article content in document order.
+
+    Raises:
+        ValueError: If Notion credentials are missing.
+    """
     return export_combined_to_notion([(worksheet, article_text, article_blocks)])

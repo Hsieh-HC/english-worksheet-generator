@@ -71,7 +71,6 @@ def test_missing_blank_fails():
     assert "missing '______'" in errors[0]
 
 def test_cloze_answer_outside_vocab_fails():
-    # Cloze answer does not exist in vocab_list (which only contains "boost")
     ws = _make_worksheet(
         "Regular exercise improves both physical health and mental clarity.",
         cloze_sentence="The company hired an ______ consultant.",
@@ -82,7 +81,6 @@ def test_cloze_answer_outside_vocab_fails():
 
 
 def test_cloze_inflected_vocab_passes():
-    # Inflected form ("boosted") should match base form ("boost") in vocab_list
     ws = _make_worksheet(
         "Regular exercise improves both physical health and mental clarity.",
         cloze_sentence="Morning workouts ______ their daily productivity.",

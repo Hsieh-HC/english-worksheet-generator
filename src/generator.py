@@ -1,3 +1,5 @@
+"""Generate worksheets with Ollama, validate results, and manage vocabulary history."""
+
 from dataclasses import dataclass
 import json
 import random
@@ -17,6 +19,7 @@ from src.notion_exporter import export_to_notion
 
 @dataclass
 class GenerationResult:
+    """Store a worksheet, its final validation errors, and the attempt count."""
     worksheet: Worksheet
     validation_errors: list[str]
     attempts: int
@@ -44,7 +47,11 @@ Follow these rules strictly:
 
 
 def load_article(file_path: str) -> str:
-    """Read raw article text from a local file."""
+    """Read and strip UTF-8 article text from a local file.
+
+    Raises:
+        FileNotFoundError: If file_path does not exist.
+    """
     path = Path(file_path)
     if not path.exists():
         raise FileNotFoundError(f"Article file not found: {file_path}")
@@ -52,7 +59,7 @@ def load_article(file_path: str) -> str:
 
 
 def load_learned_vocab(file_path: str = "data/learned_vocab.json") -> list[str]:
-    """Load previously learned vocabulary words to avoid duplicates."""
+    """Load learned vocabulary from JSON, or return an empty list if absent."""
     path = Path(file_path)
     if not path.exists():
         return []
@@ -60,7 +67,7 @@ def load_learned_vocab(file_path: str = "data/learned_vocab.json") -> list[str]:
 
 
 def save_learned_vocab(new_words: list[str], file_path: str = "data/learned_vocab.json") -> None:
-    """Append newly selected words to the persistent vocabulary history."""
+    """Merge words into a sorted, lowercase vocabulary history without duplicates."""
     existing = set(w.lower() for w in load_learned_vocab(file_path))
     updated = sorted(existing.union(w.lower() for w in new_words))
     Path(file_path).write_text(
@@ -75,13 +82,18 @@ def format_chinese_meaning(meaning: str) -> str:
         return meaning.strip()
     result = parts[0]
     for prev, curr in zip(parts, parts[1:]):
-        # Use '、' if adjacent meanings share at least one character; otherwise '；'
         sep = "、" if set(prev) & set(curr) else "；"
         result += sep + curr
     return result
 
 def enrich_vocab_with_gsat(worksheet: Worksheet) -> Worksheet:
-    """Deterministically lemmatize single words and attach official GSAT levels."""
+    """Update vocabulary forms, GSAT levels, and meaning separators in place.
+
+    Single-word adjectives retain their original form.
+
+    Returns:
+        The modified worksheet.
+    """
     vocab_db = load_gsat_vocab()
     for item in worksheet.vocab_list:
         pos = item.part_of_speech.strip().lower()
@@ -99,7 +111,22 @@ def generate_worksheet_with_report(
     model: str = "gemma4:e4b",
     max_retries: int = 3,
 ) -> GenerationResult:
-    """Generate a worksheet and retain the final validation report."""
+    """Generate a worksheet with validation feedback and bounded retries.
+
+    Args:
+        article_text: Source text for vocabulary and verbatim answers.
+        target_vocab_count: Requested vocabulary count, excluding optional phrases.
+        excluded_words: Previously learned words to exclude.
+        model: Model served by the local Ollama endpoint.
+        max_retries: Maximum total generation attempts, including the first.
+
+    Returns:
+        The last worksheet, validation errors, and attempt count. Exhausted
+        retries return a report for manual review rather than raising.
+
+    Raises:
+        ValueError: If max_retries is below one or no worksheet is parsed.
+    """
     if max_retries < 1:
         raise ValueError("max_retries must be at least 1")
     client = OpenAI(
@@ -161,7 +188,6 @@ def generate_worksheet_with_report(
             raise ValueError("Model failed to return a valid Worksheet object.")
         last_worksheet = worksheet
 
-        # Run deterministic validation
         errors = validate_worksheet(worksheet, article_text)
         if not errors:
             print(f"Validation passed on attempt {attempt}!")
@@ -201,7 +227,15 @@ def generate_worksheet(
     model: str = "gemma4:e4b",
     max_retries: int = 3,
 ) -> Worksheet:
-    """Compatibility wrapper returning only the worksheet."""
+    """Generate a worksheet using the same options as generate_worksheet_with_report.
+
+    Returns:
+        The final worksheet, even if validation errors remain. Use
+        generate_worksheet_with_report to inspect those errors.
+
+    Raises:
+        ValueError: If max_retries is below one or no worksheet is parsed.
+    """
     return generate_worksheet_with_report(
         article_text, target_vocab_count, excluded_words, model, max_retries
     ).worksheet

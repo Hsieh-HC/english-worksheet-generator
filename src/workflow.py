@@ -1,4 +1,3 @@
-"""Shared article selection and generation for the CLI and Streamlit UI."""
 from concurrent.futures import ThreadPoolExecutor
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -36,6 +35,12 @@ def _format_length_tag(word_count: int) -> str:
 
 
 def recommend_articles(categories: list[str]):
+    """Recommend up to five unique articles from the requested categories.
+
+    Returns:
+        Article, selection reason, and cached extraction tuples. The cached
+        extraction is None when downloading or parsing fails.
+    """
     raw_articles = []
     seen_urls: set[str] = set()
     per_cat_limit = 15 if len(categories) == 1 else 8
@@ -51,6 +56,7 @@ def recommend_articles(categories: list[str]):
 
 @dataclass
 class BatchItem:
+    """Pair an extracted article with its worksheet generation report."""
     article: ExtractedArticle
     result: GenerationResult
 
@@ -61,9 +67,19 @@ def generate_batch(
     excluded_words: list[str] | None = None,
     progress_callback: Callable[[int, int], None] | None = None,
 ) -> list[BatchItem]:
-    """Generate sequentially, excluding earlier articles' vocabulary.
+    """Generate worksheets sequentially, excluding vocabulary from earlier results.
 
-    The optional callback receives (completed articles, total articles).
+    Args:
+        selected_articles: URL and optional cached extraction pairs.
+        vocab_counts: Requested vocabulary count for each article.
+        excluded_words: Previously learned words to exclude.
+        progress_callback: Optional callback receiving completed and total counts.
+
+    Returns:
+        Article and generation report pairs in selection order.
+
+    Raises:
+        ValueError: If article and vocabulary count lists differ in length.
     """
     if len(selected_articles) != len(vocab_counts):
         raise ValueError("Each article must have a vocabulary count")

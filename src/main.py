@@ -13,7 +13,15 @@ from src.workflow import _format_length_tag, recommend_articles, generate_batch
 
 
 def select_articles() -> list[tuple[str, ExtractedArticle | None]]:
-    """Let the user pick one or multiple BBC articles (with word counts) or paste custom URLs."""
+    """Prompt for BBC categories and article selections, or custom URLs.
+
+    Returns:
+        URL and optional cached extraction pairs in selection order.
+
+    Raises:
+        ValueError: If a selection is empty or invalid.
+        RuntimeError: If no suitable articles are recommended.
+    """
     categories = list(BBC_FEEDS.keys())
     print("\n=== English Worksheet Generator ===")
     print("0. Paste custom BBC article URL(s) directly")
@@ -93,6 +101,7 @@ def _parse_vocab_counts(raw_input: str, num_articles: int, default_each: int) ->
 
 
 def main() -> None:
+    """Run article selection, worksheet generation, Notion export, and history prompts."""
     selected_articles = select_articles()
     num_articles = len(selected_articles)
     is_multi = num_articles > 1
@@ -127,7 +136,6 @@ def main() -> None:
             for error in item.result.validation_errors:
                 print(f"  - {error}")
 
-    # Save local JSON backup
     backup_path = Path("data/latest_worksheet.json")
     backup_data = (
         [w.model_dump() for w, _, _ in export_items]

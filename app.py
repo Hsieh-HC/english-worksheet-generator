@@ -29,7 +29,6 @@ def _sanitize_rows(rows: list[dict]) -> list[dict]:
     return cleaned
 
 
-# Initialize session state
 if "recommended" not in st.session_state:
     st.session_state.recommended = []  # list of (ArticleEntry, reason, ExtractedArticle | None)
 if "generated_items" not in st.session_state:
@@ -43,9 +42,6 @@ if "recommendation_id" not in st.session_state:
 
 st.title("BBC English Worksheet Generator")
 
-# ==========================================
-# Sidebar: Source Selection & Generation
-# ==========================================
 with st.sidebar:
     st.header("1. Select Articles")
     mode = st.radio("Source Mode", ["Browse BBC Categories", "Paste Custom URL(s)"])
@@ -137,9 +133,6 @@ with st.sidebar:
             else:
                 st.success("Generation complete! You can review and edit below.")
 
-# ==========================================
-# Main Area: Live Editor & Export
-# ==========================================
 if not st.session_state.generated_items:
     st.info("Select one or more BBC articles in the left sidebar and click **Generate Worksheet** to begin.")
 else:

@@ -130,7 +130,18 @@ def build_worksheet_html(
     include_images: bool = True,
     shuffle_cloze: bool = True,
 ) -> str:
-    """Render one or multiple worksheets into print-ready A4 HTML."""
+    """Render worksheets as print-ready A4 HTML.
+
+    Args:
+        items: Worksheet, fallback article text, and optional structured blocks.
+        page_title: Optional heading above the article titles.
+        include_answers: Include the teacher answer key when true.
+        include_images: Include images from structured article blocks when true.
+        shuffle_cloze: Reproducibly shuffle questions for multiple articles.
+
+    Raises:
+        ValueError: If items is empty.
+    """
     if not items:
         raise ValueError("At least one article is required to export.")
 
@@ -147,7 +158,6 @@ def build_worksheet_html(
         title_class = "article-title article-break" if idx > 1 else "article-title"
         parts.append(f'<h1 class="{title_class}">{_esc(worksheet.article_title)}</h1>')
 
-        # 1. Article body
         if article_blocks:
             for b in article_blocks:
                 if b.type == "heading":
@@ -167,7 +177,6 @@ def build_worksheet_html(
 
         parts.append("<hr>")
 
-        # 2. Vocabulary list
         parts.append('<ol class="vocab-list">')
         for item in worksheet.vocab_list:
             all_vocab_words.append(item.word)
@@ -188,14 +197,12 @@ def build_worksheet_html(
             )
         parts.append("</ol><hr>")
 
-        # 3. Reading questions
         parts.append('<div class="section-label">Q:</div>')
         parts.append('<ol class="question-list">')
         for rq in worksheet.reading_questions:
             parts.append(f"<li>{_esc(rq.question)}</li>")
         parts.append("</ol><hr>")
 
-        # Collect answers
         ans_label = f"Article {idx} Q Answers (Verbatim Quotes):" if is_multi else "Q Answers (Verbatim Quotes):"
         answer_parts.append(f'<div class="section-label">{_esc(ans_label)}</div>')
         answer_parts.append('<ol class="question-list">')
@@ -203,7 +210,6 @@ def build_worksheet_html(
             answer_parts.append(f"<li>{_esc(rq.exact_quote_answer)}</li>")
         answer_parts.append("</ol>")
 
-    # 4. Combined & shuffled cloze test
     cloze_list = combined_cloze([w for w, _, _ in items], shuffle=shuffle_cloze)
 
     blank_label = (
@@ -221,7 +227,6 @@ def build_worksheet_html(
         parts.append(f"<li>{_esc(sentence)}</li>")
     parts.append("</ol>")
 
-    # 5. Teacher Answer Key (starts on a new page)
     if include_answers:
         answer_parts.append('<div class="section-label">Blank Answers:</div>')
         answer_parts.append('<ol class="question-list">')
@@ -248,7 +253,17 @@ def export_combined_to_pdf_bytes(
     include_answers: bool = True,
     include_images: bool = True,
 ) -> bytes:
-    """Return the generated worksheet PDF as raw bytes (ideal for Streamlit download)."""
+    """Render worksheets as PDF bytes for download.
+
+    Args:
+        items: Worksheet, fallback article text, and optional structured blocks.
+        page_title: Optional heading above the article titles.
+        include_answers: Include the teacher answer key when true.
+        include_images: Include images from structured article blocks when true.
+
+    Raises:
+        ValueError: If items is empty.
+    """
     html_str = build_worksheet_html(
         items=items,
         page_title=page_title,
@@ -265,7 +280,21 @@ def export_combined_to_pdf(
     include_answers: bool = True,
     include_images: bool = True,
 ) -> Path:
-    """Write the generated worksheet PDF to disk and return its Path."""
+    """Write a worksheet PDF, creating parent directories as needed.
+
+    Args:
+        items: Worksheet, fallback article text, and optional structured blocks.
+        output_path: Destination file; an existing file is replaced.
+        page_title: Optional heading above the article titles.
+        include_answers: Include the teacher answer key when true.
+        include_images: Include images from structured article blocks when true.
+
+    Returns:
+        The destination file path.
+
+    Raises:
+        ValueError: If items is empty.
+    """
     pdf_bytes = export_combined_to_pdf_bytes(
         items=items,
         page_title=page_title,

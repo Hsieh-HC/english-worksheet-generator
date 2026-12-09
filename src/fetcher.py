@@ -32,6 +32,7 @@ EXCLUDED_KEYWORDS = (
 
 @dataclass
 class ArticleEntry:
+    """Store article metadata retrieved from a BBC RSS feed."""
     title: str
     url: str
     published: str
@@ -39,6 +40,7 @@ class ArticleEntry:
 
 @dataclass
 class ArticleBlock:
+    """Represent a heading, paragraph, image, or quote in document order."""
     type: str  # "heading", "paragraph", "image", or "quote"
     text: str = ""
     url: str = ""
@@ -46,16 +48,19 @@ class ArticleBlock:
 
 @dataclass
 class ExtractedArticle:
-    title: str  # Exact <h1> headline from BBC webpage
+    """Store an article headline, model input text, and ordered export blocks."""
+    title: str  # Headline from <h1>, with Open Graph metadata as a fallback.
     text: str  # Plain text (headings + paragraphs) fed to the LLM
-    blocks: list[ArticleBlock]  # Ordered blocks exported to Notion
+    blocks: list[ArticleBlock]  # Ordered blocks shared by Notion and PDF exports.
 
 class SelectedArticle(BaseModel):
+    """Pair a one-based catalog index with the model's selection reason."""
     index: int = Field(..., description="1-based index of the selected article.")
     reason: str = Field(..., description="Brief reason why it fits Taiwan GSAT reading style.")
 
 
 class ArticleFilterResult(BaseModel):
+    """Validate the model's list of recommended articles."""
     selected: list[SelectedArticle] = Field(
         ..., description="List of articles best suited for high school reading comprehension."
     )
@@ -68,6 +73,7 @@ def is_readable_article_url(url: str) -> bool:
 
 def is_non_political_topic(title: str, summary: str) -> bool:
     """Fast keyword check to exclude obvious politics, crime, and breaking news."""
+    # Word boundaries prevent "war" from matching inside "reward".
     combined = f"{title} {summary}".lower()
     return not any(re.search(r"\b" + re.escape(kw) + r"\b", combined) for kw in EXCLUDED_KEYWORDS)
 
@@ -77,7 +83,16 @@ def fetch_rss_articles(
     limit: int = 15,
     exclude_politics: bool = True,
 ) -> list[ArticleEntry]:
-    """Fetch recent readable BBC articles from the given RSS category."""
+    """Fetch recent readable articles from a BBC RSS category.
+
+    Args:
+        category: Feed key from BBC_FEEDS.
+        limit: Maximum number of matching entries to collect.
+        exclude_politics: Apply the topic keyword blocklist when true.
+
+    Raises:
+        ValueError: If category is not a configured feed key.
+    """
     if category not in BBC_FEEDS:
         valid = ", ".join(BBC_FEEDS.keys())
         raise ValueError(f"Unknown category '{category}'. Choose from: {valid}")
@@ -114,7 +129,12 @@ def filter_gsat_articles(
     top_k: int = 5,
     model: str = "gemma4:e4b",
 ) -> list[tuple[ArticleEntry, str]]:
-    """Use local Ollama to pick evergreen, GSAT-style informative articles."""
+    """Select GSAT-suitable articles using local Ollama.
+
+    Returns:
+        Unique article and reason pairs, capped at top_k. An unparsed model
+        response falls back to the first top_k articles.
+    """
     if not articles or top_k <= 0:
         return []
 
@@ -199,7 +219,6 @@ def _is_inside_get_to_know_box(el) -> bool:
         tag = ancestor.tag.lower()
         if tag in ("article", "main", "body"):
             break
-        # Check if this container's leading text starts with "Get to know"
         first_texts = [t.strip() for t in ancestor.xpath(".//text()") if t.strip()]
         if first_texts and first_texts[0].lower().startswith("get to know"):
             return True
@@ -256,11 +275,11 @@ def _parse_article_blocks(raw_html: str) -> list[ArticleBlock]:
 
         tag = el.tag.lower()
 
-        # 1. Stop immediately at horizontal rule (<hr>)
+
+        # BBC dividers mark the end of the article body.
         if tag == "hr":
             break
 
-        # 2. Handle pull quotes (<blockquote> or BBC's QuoteStyle div)
         if tag == "blockquote" or (tag == "div" and "QuoteStyle" in el.get("class", "")):
             skip_more_like_this = False
             quote_text = _extract_el_text(el)
@@ -272,7 +291,6 @@ def _parse_article_blocks(raw_html: str) -> list[ArticleBlock]:
         if el.xpath("ancestor::blockquote | ancestor::div[contains(@class, 'QuoteStyle')]"):
             continue
 
-        # 3. Handle images inside <figure>
         if tag == "figure":
             skip_more_like_this = False
             img_url = _get_best_image_url(el)
@@ -287,7 +305,6 @@ def _parse_article_blocks(raw_html: str) -> list[ArticleBlock]:
         if el.xpath("ancestor::figure"):
             continue
 
-        # 4. Skip bullet lists belonging to a "More like this" or related-articles section
         if tag == "ul":
             if skip_more_like_this:
                 continue
@@ -306,11 +323,9 @@ def _parse_article_blocks(raw_html: str) -> list[ArticleBlock]:
         if not text:
             continue
 
-        # 5. Stop immediately at text divider '--'
         if re.fullmatch(r"[-_*]{2,}", text):
             break
 
-        # 6. Generic detection of "More like this"
         if re.match(r"(?i)^more like this:?", text):
             skip_more_like_this = True
             continue
@@ -322,11 +337,9 @@ def _parse_article_blocks(raw_html: str) -> list[ArticleBlock]:
                 continue
             skip_more_like_this = False
 
-        # 7. Skip inline cross-link / video promo paragraphs (e.g., "Read more: ...", "Watch: ...")
         if tag == "p" and re.match(r"(?i)^(read more|watch|listen|see also|more on this)\s*:", text):
             continue
 
-        # 8. Keep subheadings and normal paragraphs (stop at footer section headings)
         if tag in ("h2", "h3"):
             if text.strip().lower() in STOP_HEADINGS:
                 break
@@ -337,7 +350,7 @@ def _parse_article_blocks(raw_html: str) -> list[ArticleBlock]:
     return blocks
 
 def _extract_article_title(raw_html: str) -> str:
-    """Extract the exact <h1> article headline from BBC HTML."""
+    """Extract the first nonempty <h1> headline, falling back to Open Graph metadata."""
     tree = lxml_html.fromstring(raw_html)
     h1_nodes = tree.xpath("//article//h1 | //main//h1 | //h1")
     for h1 in h1_nodes:
@@ -351,7 +364,16 @@ def _extract_article_title(raw_html: str) -> str:
     return ""
 
 def extract_article(url: str, min_words: int = 150) -> ExtractedArticle:
-    """Download a BBC article URL and extract ordered blocks (headings, text, images)."""
+    """Download an article and extract its headline, text, and ordered blocks.
+
+    Args:
+        url: Article URL to download.
+        min_words: Minimum text length; also triggers fallback extraction.
+
+    Raises:
+        RuntimeError: If the article cannot be downloaded.
+        ValueError: If extracted text is empty or shorter than min_words.
+    """
     downloaded = trafilatura.fetch_url(url)
     if not downloaded:
         raise RuntimeError(f"Failed to download URL: {url}")

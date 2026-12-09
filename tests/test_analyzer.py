@@ -45,7 +45,6 @@ def test_extract_priority_candidates():
         "The ambitious team decided to allocate funds for an accurate apple study, "
         "and never abandon the project."
     )
-    # Assuming that `ambitious` has already been learned, it should be excluded.
     candidates = extract_priority_candidates(
         article, sample_db, learned_vocab={"ambitious"}
     )

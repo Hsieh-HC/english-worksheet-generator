@@ -1,4 +1,3 @@
-"""Shared, renderer-independent worksheet presentation helpers."""
 import hashlib
 import json
 import random
@@ -27,20 +26,28 @@ def abbreviate_pos(pos: str) -> str:
 
 
 def display_pos(word: str, pos: str) -> str:
+    """Return an abbreviated part of speech, hiding labels for phrases."""
     abbreviation = abbreviate_pos(pos)
     return "" if abbreviation == "phr." or " " in word.strip() else abbreviation
 
 
 def clean_example(text: str) -> str:
+    """Remove trailing Chinese text and adjacent separators from an English example."""
     return re.sub(r"[\s_\-—:：(\（]*[\u4e00-\u9fff].*$", "", text, flags=re.DOTALL).strip()
 
 
 def combined_cloze(worksheets: list[Worksheet], shuffle: bool = True) -> list[ClozeQuestion]:
-    """Use a content-derived local seed so every export has the same order.
+    """Copy cloze questions into a reproducible order shared by all exports.
 
-    Only cloze content affects the order; titles and PDF options do not.
-    Neither the input lists nor the process-wide random state are mutated.
-    Single-article worksheets retain their generated question order.
+    A SHA-256 seed derived only from cloze content keeps exports consistent
+    across processes without changing global random state or input lists.
+
+    Args:
+        worksheets: Worksheets whose questions are combined in input order.
+        shuffle: Shuffle only when combining multiple worksheets.
+
+    Returns:
+        Copied questions; single-article question order is preserved.
     """
     questions = [q.model_copy() for worksheet in worksheets for q in worksheet.cloze_questions]
     if shuffle and len(worksheets) > 1:
