@@ -1,5 +1,7 @@
 # English Worksheet Generator
 
+![CI](https://github.com/Hsieh-HC/english-worksheet-generator/actions/workflows/ci.yml/badge.svg)
+
 An automated, local-LLM-powered English reading worksheet generator tailored for Taiwan 11th-grade high school students preparing for the **GSAT (學測)** exam.
 
 It fetches evergreen BBC articles, filters out politics and breaking news, generates structured vocabulary and reading comprehension worksheets via a self-correcting **Evaluator-Optimizer Agent Loop**, attaches official **Taiwan CEEC 6,000-word GSAT levels**, and exports formatted lessons directly to **Notion**.
@@ -59,6 +61,13 @@ cp .env.example .env
 # Edit .env and fill in NOTION_API_KEY and NOTION_PAGE_ID
 ```
 
+### Configuration
+
+Optionally set `OLLAMA_MODEL` in `.env` or your shell to choose the local Ollama
+model for both article filtering and worksheet generation. It defaults to
+`gemma4:e4b`. Pull your chosen model with `ollama pull <model-name>` first.
+An explicit `model` argument in Python takes precedence over `OLLAMA_MODEL`.
+
 ## Usage
 
 Start the Streamlit web app:
@@ -101,6 +110,16 @@ Run the test suite:
 python -m pytest
 ```
 
-## Data Source & License Note
+## Data Source
 
 - The GSAT vocabulary levels (`data/gsat_vocab.json`) are parsed from the official **CEEC 108-curriculum Senior High School English Reference Vocabulary List (大學入學考試中心《高中英文參考詞彙表》111學年度起適用)**. This dataset is used strictly for non-commercial educational purposes.
+
+## Content & Copyright Notice
+
+This tool is intended strictly for **personal study and non-commercial classroom preparation**.
+All fetched news articles, headlines, and images remain the copyright of the **BBC** (or their respective publishers). Users must not publicly distribute full articles or exported pages (including worksheets, PDFs, and Notion pages) without authorization from the relevant rights holders.
+
+
+## License
+
+The source code is licensed under the [MIT License](LICENSE). This license does not grant rights to third-party news content.

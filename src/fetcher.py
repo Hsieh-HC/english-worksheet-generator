@@ -1,10 +1,14 @@
 from dataclasses import dataclass
+import os
+from dotenv import load_dotenv
 import feedparser
 import trafilatura
 import re
 from lxml import html as lxml_html
 from openai import OpenAI
 from pydantic import BaseModel, Field
+
+load_dotenv()
 
 BBC_FEEDS: dict[str, str] = {
     "earth": "https://www.bbc.com/future/feed.rss",  # BBC Future / Future Planet
@@ -127,7 +131,7 @@ def fetch_rss_articles(
 def filter_gsat_articles(
     articles: list[ArticleEntry],
     top_k: int = 5,
-    model: str = "gemma4:e4b",
+    model: str | None = None,
 ) -> list[tuple[ArticleEntry, str]]:
     """Select GSAT-suitable articles using local Ollama.
 
@@ -137,6 +141,9 @@ def filter_gsat_articles(
     """
     if not articles or top_k <= 0:
         return []
+
+    if model is None:
+        model = os.getenv("OLLAMA_MODEL", "gemma4:e4b")
 
     client = OpenAI(base_url="http://localhost:11434/v1", api_key="ollama")
 

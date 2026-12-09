@@ -36,3 +36,31 @@ def test_legacy_generator_returns_worksheet(export_items, monkeypatch):
     monkeypatch.setattr(generator, "generate_worksheet_with_report", generate)
     assert generator.generate_worksheet("Body", 5, ["known"], "test-model", 2) is worksheet
     generate.assert_called_once_with("Body", 5, ["known"], "test-model", 2)
+
+
+@pytest.mark.parametrize("generate", [
+    generator.generate_worksheet_with_report,
+    generator.generate_worksheet,
+])
+@pytest.mark.parametrize("env_model,explicit_model,expected", [
+    (None, None, "gemma4:e4b"),
+    ("custom-model:latest", None, "custom-model:latest"),
+    ("custom-model:latest", "explicit-model", "explicit-model"),
+])
+def test_generation_model_configuration(export_items, monkeypatch, generate, env_model, explicit_model, expected):
+    if env_model is None:
+        monkeypatch.delenv("OLLAMA_MODEL", raising=False)
+    else:
+        monkeypatch.setenv("OLLAMA_MODEL", env_model)
+    client = Mock()
+    client.beta.chat.completions.parse.return_value = SimpleNamespace(
+        choices=[SimpleNamespace(message=SimpleNamespace(parsed=export_items[0][0]))]
+    )
+    monkeypatch.setattr(generator, "OpenAI", Mock(return_value=client))
+    monkeypatch.setattr(generator, "load_gsat_vocab", lambda: {})
+    monkeypatch.setattr(generator, "extract_priority_candidates", lambda *args, **kwargs: [])
+    monkeypatch.setattr(generator, "validate_worksheet", lambda *args: [])
+
+    generate("Article body", model=explicit_model)
+
+    assert client.beta.chat.completions.parse.call_args.kwargs["model"] == expected

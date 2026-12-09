@@ -1,6 +1,8 @@
 """Generate worksheets with Ollama, validate results, and manage vocabulary history."""
 
 from dataclasses import dataclass
+import os
+from dotenv import load_dotenv
 import json
 import random
 import re
@@ -16,6 +18,8 @@ from src.analyzer import (
 from src.validator import validate_worksheet
 from src.exporter import export_worksheets
 from src.notion_exporter import export_to_notion
+
+load_dotenv()
 
 @dataclass
 class GenerationResult:
@@ -108,7 +112,7 @@ def generate_worksheet_with_report(
     article_text: str,
     target_vocab_count: int = 10,
     excluded_words: list[str] | None = None,
-    model: str = "gemma4:e4b",
+    model: str | None = None,
     max_retries: int = 3,
 ) -> GenerationResult:
     """Generate a worksheet with validation feedback and bounded retries.
@@ -117,7 +121,7 @@ def generate_worksheet_with_report(
         article_text: Source text for vocabulary and verbatim answers.
         target_vocab_count: Requested vocabulary count, excluding optional phrases.
         excluded_words: Previously learned words to exclude.
-        model: Model served by the local Ollama endpoint.
+        model: Ollama model; defaults to OLLAMA_MODEL or gemma4:e4b.
         max_retries: Maximum total generation attempts, including the first.
 
     Returns:
@@ -129,6 +133,9 @@ def generate_worksheet_with_report(
     """
     if max_retries < 1:
         raise ValueError("max_retries must be at least 1")
+    if model is None:
+        model = os.getenv("OLLAMA_MODEL", "gemma4:e4b")
+
     client = OpenAI(
         base_url="http://localhost:11434/v1",
         api_key="ollama",
@@ -224,7 +231,7 @@ def generate_worksheet(
     article_text: str,
     target_vocab_count: int = 10,
     excluded_words: list[str] | None = None,
-    model: str = "gemma4:e4b",
+    model: str | None = None,
     max_retries: int = 3,
 ) -> Worksheet:
     """Generate a worksheet using the same options as generate_worksheet_with_report.

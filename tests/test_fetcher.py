@@ -56,3 +56,25 @@ def test_filter_deduplicates_indices_and_enforces_limit(monkeypatch):
     client.reset_mock()
     assert filter_gsat_articles(articles, top_k=0) == []
     client.beta.chat.completions.parse.assert_not_called()
+
+
+@pytest.mark.parametrize("env_model,explicit_model,expected", [
+    (None, None, "gemma4:e4b"),
+    ("custom-model:latest", None, "custom-model:latest"),
+    ("custom-model:latest", "explicit-model", "explicit-model"),
+])
+def test_filter_model_configuration(monkeypatch, env_model, explicit_model, expected):
+    from unittest.mock import MagicMock
+    from src.fetcher import ArticleEntry, ArticleFilterResult, filter_gsat_articles
+
+    if env_model is None:
+        monkeypatch.delenv("OLLAMA_MODEL", raising=False)
+    else:
+        monkeypatch.setenv("OLLAMA_MODEL", env_model)
+    client = MagicMock()
+    client.beta.chat.completions.parse.return_value.choices[0].message.parsed = ArticleFilterResult(selected=[])
+    monkeypatch.setattr("src.fetcher.OpenAI", lambda **kwargs: client)
+
+    filter_gsat_articles([ArticleEntry("Title", "https://example.com", "", "")], model=explicit_model)
+
+    assert client.beta.chat.completions.parse.call_args.kwargs["model"] == expected
