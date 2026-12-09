@@ -240,16 +240,13 @@ else:
     c1, c2, c3, c4 = st.columns(4)
 
     with c1:
-        if st.button("Export to Notion", type="primary", use_container_width=True, disabled=has_edit_errors, key=f"notion_{batch_id}"):
-            with st.spinner("Exporting to Notion..."):
-                url = export_combined_to_notion(
-                    edited_export_items,
-                    page_title=page_title_arg,
-                )
-            st.success(f"Created! [Open Notion Page]({url})")
-
-    with c2:
-        if st.button("Generate PDFs", use_container_width=True, disabled=has_edit_errors, key=f"pdf_{batch_id}"):
+        if st.button(
+            "Generate PDFs",
+            type="primary",
+            use_container_width=True,
+            disabled=has_edit_errors,
+            key=f"pdf_{batch_id}",
+        ):
             with st.spinner("Generating student and teacher PDFs..."):
                 student_pdf = export_combined_to_pdf_bytes(
                     edited_export_items,
@@ -268,6 +265,20 @@ else:
                     "student": student_pdf,
                     "teacher": teacher_pdf,
                 }
+
+    with c2:
+        if st.button(
+            "Export to Notion",
+            use_container_width=True,
+            disabled=has_edit_errors,
+            key=f"notion_{batch_id}",
+        ):
+            with st.spinner("Exporting to Notion..."):
+                url = export_combined_to_notion(
+                    edited_export_items,
+                    page_title=page_title_arg,
+                )
+            st.success(f"Created! [Open Notion Page]({url})")
 
     with c3:
         bundle = st.session_state.get("pdf_bundle")
