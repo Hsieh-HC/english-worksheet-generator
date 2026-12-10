@@ -4,27 +4,28 @@
 
 An automated, local-LLM-powered English reading worksheet generator tailored for Taiwan 11th-grade high school students preparing for the **GSAT (學測)** exam.
 
-It fetches evergreen BBC articles, filters out politics and breaking news, generates structured vocabulary and reading comprehension worksheets via a self-correcting **Evaluator-Optimizer Agent Loop**, attaches official **Taiwan CEEC 6,000-word GSAT levels**, and exports formatted lessons directly to **Notion**.
+It fetches evergreen BBC articles, filters out politics and breaking news, generates structured vocabulary and reading comprehension worksheets via a self-correcting **Evaluator-Optimizer Agent Loop**, attaches official **Taiwan CEEC 6,000-word GSAT levels**, and provides a **Streamlit web editor** to export formatted lessons to **print-ready Student/Teacher PDFs** and **Notion**.
 
-## Architecture & Pipeline
+## Preview
 
-```text
-BBC RSS Feeds (Multi-Category)
-       │
-       ▼
-Two-Stage Topic Filter (Rule Blocklist + Local LLM GSAT Filter)
-       │
-       ▼
-Structured HTML Parser (lxml: h1, headings, paragraphs, quotes, inline images + captions)
-       │
-       ▼
-Evaluator-Optimizer Agent Loop (Ollama gemma4:e4b + Deterministic Quote Validator)
-       │
-       ▼
-Post-Processing (spaCy Lemmatization + CEEC 6,000-word GSAT Level Lookup)
-       │
-       ▼
-Notion API Exporter (Formatted Article + Custom Worksheet + Toggle Answer Key)
+### Interactive Web Dashboard (Streamlit)
+![Streamlit Web UI](docs/images/ui_preview.png)
+
+### Print-Ready A4 Worksheet Output (PDF)
+<img src="docs/images/pdf_preview.png" alt="PDF Output Preview" width="600" />
+
+## Architecture
+
+```mermaid
+flowchart LR
+    A[BBC RSS / Custom URL] --> B[lxml & Trafilatura<br/>Clean Extraction]
+    B --> C[Ollama LLM<br/>Structured Output]
+    C --> D{Deterministic<br/>Validator}
+    D -- Verbatim Fail<br/>(Max 3 Retries) --> C
+    D -- Pass --> E[spaCy + CEEC 6k<br/>GSAT Level Tagging]
+    E --> F[Streamlit Live Editor]
+    F --> G[Student & Teacher PDFs]
+    F --> H[Notion Page]
 ```
 
 ## Key Features
@@ -33,22 +34,21 @@ Notion API Exporter (Formatted Article + Custom Worksheet + Toggle Answer Key)
 
 - Faithful Article Extraction: Preserve exact headlines, subheadings, pull quotes, and all inline images with captions while stripping "More like this" recommendations and footers.
 
-- Validated Generation Loop: Use a rule-based Python validator to verify that every reading comprehension answer appears verbatim in the original article and ends with proper punctuation. If validation fails, specific error messages are sent back to the LLM to self-correct (up to 3 retries); if still failing, the last output is returned for manual review.
+- Validated Generation Loop: Use a rule-based Python validator to verify that every reading comprehension answer appears verbatim in the original article and ends with proper punctuation. If validation fails, specific error messages are sent back to the LLM to self-correct (up to 3 retries); if still failing, the last output is returned with visible warnings for manual review.
 
 - Official Taiwan GSAT Vocabulary Tagging: Use `spaCy` lemmatization paired with a 6,140-word dictionary parsed from the official CEEC 108-curriculum vocabulary list (Levels 1–6).
 
-- Duplicate Prevention (Human-in-the-Loop): Track learned vocabulary in data/learned_vocab.json only after teacher confirmation.
+- Web Live Editor & Multi-Article Merging: Combine multiple articles into a single worksheet, edit vocabulary, questions, and titles directly in the browser, and track learned vocabulary in `data/learned_vocab.json` only after teacher confirmation.
 
-- Notion Integration: Export the full article, custom-formatted vocabulary list, reading questions, cloze test with word bank, and a collapsible Teacher's Answer Key.
+- Dual Export (A4 PDF & Notion): Generate separate **Student** and **Teacher (with Answer Key)** print-ready A4 PDFs via WeasyPrint, or export formatted lessons with collapsible answer toggles to Notion.
 
 ## Prerequisites
 
 - Python 3.11+
 
-- Ollama running locally with `gemma4:e4b` pulled (`ollama pull gemma4:e4b`)
+- Ollama running locally (defaults to `gemma4:e4b` via `ollama pull gemma4:e4b`; configurable via `OLLAMA_MODEL`)
 
-- A Notion Internal Integration connected to a target parent page (only for Notion export)
-
+- A Notion Internal Integration connected to a target parent page (optional, only required for Notion export)
 ## Setup
 
 ```bash
@@ -58,29 +58,21 @@ python -m spacy download en_core_web_sm
 
 # 2. Configure environment variables
 cp .env.example .env
-# Edit .env and fill in NOTION_API_KEY and NOTION_PAGE_ID
+# Edit .env and fill in NOTION_API_KEY and NOTION_PAGE_ID (if using Notion export)
 ```
 
 ### Configuration
 
-Optionally set `OLLAMA_MODEL` in `.env` or your shell to choose the local Ollama
-model for both article filtering and worksheet generation. It defaults to
-`gemma4:e4b`. Pull your chosen model with `ollama pull <model-name>` first.
-An explicit `model` argument in Python takes precedence over `OLLAMA_MODEL`.
+Optionally set `OLLAMA_MODEL` in `.env` or your shell to choose the local Ollama model for both article filtering and worksheet generation (defaults to `gemma4:e4b`). Pull your chosen model with `ollama pull <model-name>` first. An explicit `model` argument in Python takes precedence over `OLLAMA_MODEL`.
 
 ## Usage
 
-Start the Streamlit web app:
+### Web App
+
 ```bash
 streamlit run app.py
 ```
-Browse BBC categories or paste article URLs. Select two (or more) articles to
-combine into one worksheet and set a separate vocabulary count for each article.
-Vocabulary selected earlier in the batch is excluded from subsequent generation.
-Edit vocabulary, reading questions, cloze questions, and titles directly in the
-browser before exporting to Notion or downloading separate **student and teacher
-PDFs** (without / with answers). PDF images are optional. Save reviewed vocabulary
-to history when ready.
+Browse BBC categories or paste custom article URLs. Select two (or more) articles to combine into one worksheet and set a separate vocabulary count for each article—vocabulary selected earlier in the batch is automatically excluded from subsequent generation. Edit vocabulary, reading questions, cloze questions, and titles directly in the browser before generating separate **student and teacher PDFs** (without / with answers, with optional inline images) or exporting to **Notion**. Save reviewed vocabulary to history when ready.
 
 On Debian/Ubuntu Linux, install Chinese fonts for WeasyPrint PDF output:
 ```bash
@@ -89,30 +81,24 @@ sudo apt install fonts-noto-cjk
 If WeasyPrint reports a missing HarfBuzz subset library, optionally install
 `sudo apt install libharfbuzz-subset0` (package availability depends on your distro).
 
+### Interactive CLI
 
-Run the interactive CLI:
 ```bash
 python -m src.main
 ```
-The CLI supports category browsing, custom URLs, multiple articles (including a
-two-article combined worksheet), and per-article vocabulary counts. It saves a JSON
-backup to `data/latest_worksheet.json`, exports to Notion, and asks before saving
-vocabulary history. Use the web app for online editing and student/teacher PDF
-export.
+The CLI supports category browsing, custom URLs, multiple articles (including a two-article combined worksheet), and per-article vocabulary counts. It saves a JSON backup to `data/latest_worksheet.json`, exports to Notion, and asks before saving vocabulary history.
 
-Both interfaces retain and display unresolved validation warnings after the final
-generation attempt. Review these items manually before using the worksheet;
-warnings do not prevent export. Web warnings describe the original generation
-and remain visible while editing.
+Both interfaces retain and display unresolved validation warnings after the final generation attempt. Review these items manually before using the worksheet; warnings do not prevent export.
 
-Run the test suite:
+### Run Tests
+
 ```bash
 python -m pytest
 ```
 
 ## Data Source
 
-- The GSAT vocabulary levels (`data/gsat_vocab.json`) are parsed from the official **CEEC 108-curriculum Senior High School English Reference Vocabulary List (大學入學考試中心《高中英文參考詞彙表》111學年度起適用)**. This dataset is used strictly for non-commercial educational purposes.
+The GSAT vocabulary levels (`data/gsat_vocab.json`) are parsed from the official **CEEC 108-curriculum Senior High School English Reference Vocabulary List (大學入學考試中心《高中英文參考詞彙表》111學年度起適用)**. This dataset is used strictly for non-commercial educational purposes.
 
 ## Content & Copyright Notice
 
