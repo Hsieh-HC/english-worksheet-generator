@@ -112,3 +112,40 @@ def test_generation_validation_warnings_persist(export_items, monkeypatch):
     assert error in app.expander[0].warning[0].value
     app.run()
     assert error in app.expander[0].warning[0].value
+
+
+def test_recommendation_refresh_history_and_reset(monkeypatch):
+    from src.fetcher import ArticleEntry, ExtractedArticle
+    batches = [
+        [(ArticleEntry(f"Article {i}", f"url{i}", "", ""), "Reason",
+          ExtractedArticle("Title", "Cats sleep.", [])) for i in range(start, start + 5)]
+        for start in (0, 5)
+    ]
+    calls = []
+
+    def recommend(categories, excluded_urls=None):
+        calls.append((list(categories), set(excluded_urls or ())))
+        return [batches[0], batches[1], [], batches[0]][len(calls) - 1]
+
+    monkeypatch.setattr("src.workflow.recommend_articles", recommend)
+    app = AppTest.from_file(str(APP)).run()
+
+    def click(label):
+        next(button for button in app.button if button.label == label).click().run()
+        assert not app.exception
+
+    assert not any(button.label == "Refresh 5 More" for button in app.button)
+    click("Fetch & Filter Articles")
+    assert app.session_state["seen_recommended_urls"] == {f"url{i}" for i in range(5)}
+    assert "GSAT L4-6]" in app.checkbox[0].label
+    app.checkbox[0].check().run()
+    click("Refresh 5 More")
+    assert calls[-1] == (["earth"], {f"url{i}" for i in range(5)})
+    assert app.session_state["seen_recommended_urls"] == {f"url{i}" for i in range(10)}
+    assert all(not checkbox.value for checkbox in app.checkbox)
+    click("Refresh 5 More")
+    assert app.session_state["recommended"] == batches[1]
+    assert any("No more new articles" in info.value for info in app.info)
+    click("Fetch & Filter Articles")
+    assert calls[-1] == (["earth"], set())
+    assert app.session_state["seen_recommended_urls"] == {f"url{i}" for i in range(5)}

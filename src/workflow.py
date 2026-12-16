@@ -2,6 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from src.analyzer import analyze_article_difficulty
 from src.fetcher import ExtractedArticle, extract_article, fetch_rss_articles, filter_gsat_articles
 from src.generator import GenerationResult, generate_worksheet_with_report, enrich_vocab_with_gsat
 
@@ -34,22 +35,34 @@ def _format_length_tag(word_count: int) -> str:
     return f"[{tier} · {word_count:,} words]"
 
 
-def recommend_articles(categories: list[str]):
-    """Recommend up to five unique articles from the requested categories.
+def format_article_badge(extracted: ExtractedArticle) -> str:
+    """Combine article length and GSAT difficulty in a shared display label."""
+    length = _format_length_tag(len(extracted.text.split()))
+    difficulty = analyze_article_difficulty(extracted.text)
+    return (f"{length[:-1]} · {difficulty['difficulty']} · "
+            f"{difficulty['l4_6_count']} GSAT L4-6]")
+
+
+def recommend_articles(
+    categories: list[str], excluded_urls: set[str] | None = None, top_k: int = 5,
+):
+    """Recommend up to top_k unique, unseen articles from the requested categories.
 
     Returns:
         Article, selection reason, and cached extraction tuples. The cached
         extraction is None when downloading or parsing fails.
     """
     raw_articles = []
-    seen_urls: set[str] = set()
-    per_cat_limit = 15 if len(categories) == 1 else 8
+    seen_urls = set(excluded_urls or ())
+    per_cat_limit = 25 if len(categories) == 1 else 12
     for category in categories:
         for article in fetch_rss_articles(category=category, limit=per_cat_limit):
             if article.url not in seen_urls:
                 seen_urls.add(article.url)
                 raw_articles.append(article)
-    recommended = filter_gsat_articles(raw_articles, top_k=5)
+    if not raw_articles:
+        return []
+    recommended = filter_gsat_articles(raw_articles, top_k=top_k)
     prefetched = _prefetch_articles([article.url for article, _ in recommended])
     return [(article, reason, prefetched.get(article.url)) for article, reason in recommended]
 

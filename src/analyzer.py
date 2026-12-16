@@ -52,6 +52,24 @@ def lookup_gsat_level(word: str, vocab_db: dict[str, str]) -> str:
 
     return "Outside GSAT (課外補充)"
 
+def analyze_article_difficulty(text: str) -> dict:
+    """Count GSAT L4–6 among unique lowercase alphabetic lemmas.
+
+    Stop words and words outside GSAT remain in the denominator. Empty text
+    has a ratio of zero. British spellings use the existing US fallback.
+    """
+    vocab = load_gsat_vocab()
+    lemmas = {token.lemma_.lower() for token in nlp(text) if token.is_alpha}
+    count = sum(
+        vocab.get(lemma, vocab.get(normalize_uk_to_us(lemma)))
+        in {"Level 4", "Level 5", "Level 6"}
+        for lemma in lemmas
+    )
+    ratio = count / len(lemmas) if lemmas else 0.0
+    label = "Easy" if ratio < 0.10 else "Moderate" if ratio <= 0.16 else "Challenging"
+    return {"l4_6_count": count, "l4_6_ratio": ratio, "difficulty": label}
+
+
 def extract_priority_candidates(
     article_text: str,
     vocab_db: dict[str, str],

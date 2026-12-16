@@ -11,7 +11,7 @@ from src.generator import (
     load_learned_vocab,
     save_learned_vocab,
 )
-from src.workflow import _format_length_tag, recommend_articles, generate_batch
+from src.workflow import format_article_badge, recommend_articles, generate_batch
 from src.models import Worksheet
 from src.notion_exporter import export_combined_to_notion
 from src.pdf_exporter import export_combined_to_pdf_bytes
@@ -31,6 +31,8 @@ def _sanitize_rows(rows: list[dict]) -> list[dict]:
 
 if "recommended" not in st.session_state:
     st.session_state.recommended = []  # list of (ArticleEntry, reason, ExtractedArticle | None)
+if "seen_recommended_urls" not in st.session_state:
+    st.session_state.seen_recommended_urls = set()
 if "generated_items" not in st.session_state:
     # list of dicts: {"worksheet_dict": dict, "article_text": str, "article_blocks": list}
     st.session_state.generated_items = []
@@ -54,19 +56,39 @@ with st.sidebar:
             options=list(BBC_FEEDS.keys()),
             default=["earth"],
         )
-        if st.button("Fetch & Filter Articles", use_container_width=True):
+        if st.button("Fetch & Filter Articles", type="primary", use_container_width=True):
             if not categories:
                 st.warning("Please select at least one category.")
             else:
                 with st.spinner("Fetching RSS feeds and filtering with Ollama..."):
+                    st.session_state.seen_recommended_urls = set()
                     st.session_state.recommended = recommend_articles(categories)
+                    st.session_state.seen_recommended_urls.update(
+                        art.url for art, _, _ in st.session_state.recommended
+                    )
                     st.session_state.recommendation_id = uuid4().hex
 
         if st.session_state.recommended:
             st.subheader("Recommended")
+            if st.button("Refresh 5 More", type="secondary", use_container_width=True):
+                if not categories:
+                    st.warning("Please select at least one category.")
+                else:
+                    with st.spinner("Fetching more articles..."):
+                        recommended = recommend_articles(
+                            categories, excluded_urls=st.session_state.seen_recommended_urls,
+                        )
+                    if recommended:
+                        st.session_state.recommended = recommended
+                        st.session_state.seen_recommended_urls.update(
+                            art.url for art, _, _ in recommended
+                        )
+                        st.session_state.recommendation_id = uuid4().hex
+                    else:
+                        st.info("No more new articles in the selected categories. Try other categories.")
             for idx, (art, reason, cached) in enumerate(st.session_state.recommended):
                 length_tag = (
-                    _format_length_tag(len(cached.text.split()))
+                    format_article_badge(cached)
                     if cached
                     else "[Length unavailable]"
                 )

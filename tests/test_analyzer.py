@@ -55,3 +55,39 @@ def test_extract_priority_candidates():
         "abandon (Level 4)",
         "accurate (Level 3)",
     ]
+
+
+def test_difficulty_unique_lemmas_and_spelling(monkeypatch):
+    from src import analyzer
+    monkeypatch.setattr(analyzer, "load_gsat_vocab", lambda: {
+        "cat": "Level 4", "characterize": "Level 5", "dog": "Level 6",
+    })
+    result = analyzer.analyze_article_difficulty("Cats and cats characterise dogs. 123!")
+    assert result == {"l4_6_count": 3, "l4_6_ratio": 0.75, "difficulty": "Challenging"}
+
+
+def test_difficulty_thresholds_and_empty_text(monkeypatch):
+    from types import SimpleNamespace
+    from src import analyzer
+    monkeypatch.setattr(analyzer, "load_gsat_vocab", lambda: {"hard": "Level 4"})
+    for count, total, label in [(0, 0, "Easy"), (0, 10, "Easy"),
+                                (1, 11, "Easy"), (1, 10, "Moderate"),
+                                (4, 25, "Moderate"), (1, 6, "Challenging")]:
+        vocab = {f"word{i}": "Level 4" for i in range(count)}
+        monkeypatch.setattr(analyzer, "load_gsat_vocab", lambda: vocab)
+        monkeypatch.setattr(analyzer, "nlp", lambda text: [
+            SimpleNamespace(lemma_=f"word{i}", is_alpha=True) for i in range(total)
+        ])
+        result = analyzer.analyze_article_difficulty("test")
+        assert result["l4_6_count"] == count
+        assert result["l4_6_ratio"] == (count / total if total else 0)
+        assert result["difficulty"] == label
+
+
+def test_difficulty_no_words(monkeypatch):
+    from src import analyzer
+    monkeypatch.setattr(analyzer, "load_gsat_vocab", lambda: SAMPLE_DB)
+    for text in ("", "123 ... !"):
+        assert analyzer.analyze_article_difficulty(text) == {
+            "l4_6_count": 0, "l4_6_ratio": 0.0, "difficulty": "Easy",
+        }

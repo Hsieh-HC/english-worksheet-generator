@@ -9,7 +9,7 @@ from src.generator import (
     save_learned_vocab,
 )
 from src.notion_exporter import export_combined_to_notion
-from src.workflow import _format_length_tag, recommend_articles, generate_batch
+from src.workflow import format_article_badge, recommend_articles, generate_batch
 
 
 def select_articles() -> list[tuple[str, ExtractedArticle | None]]:
@@ -56,7 +56,7 @@ def select_articles() -> list[tuple[str, ExtractedArticle | None]]:
     print("\nRecommended Articles:")
     for idx, (article, reason, cached) in enumerate(recommended, start=1):
         length_tag = (
-            _format_length_tag(len(cached.text.split()))
+            format_article_badge(cached)
             if cached
             else "[Length unavailable]"
         )
