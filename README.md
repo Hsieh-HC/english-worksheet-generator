@@ -42,6 +42,10 @@ flowchart LR
 
 - Dual Export (A4 PDF & Notion): Generate separate **Student** and **Teacher (with Answer Key)** print-ready A4 PDFs via WeasyPrint, or export formatted lessons with collapsible answer toggles to Notion.
 
+- **Article Difficulty & GSAT Density Scoring**: Use spaCy lemmatization and the GSAT word list to measure the Level 4–6 share of unique lemmas, label articles `Easy` / `Moderate` / `Challenging`, and show advanced GSAT word counts.
+
+- **Batch Refresh (`Refresh 5 More`)**: Track recommended URLs in the sidebar and exclude duplicates when fetching the next batch.
+
 ## Prerequisites
 
 - Python 3.11+
@@ -74,6 +78,8 @@ streamlit run app.py
 ```
 Browse BBC categories or paste custom article URLs. Select two (or more) articles to combine into one worksheet and set a separate vocabulary count for each article—vocabulary selected earlier in the batch is automatically excluded from subsequent generation. Edit vocabulary, reading questions, cloze questions, and titles directly in the browser before generating separate **student and teacher PDFs** (without / with answers, with optional inline images) or exporting to **Notion**. Save reviewed vocabulary to history when ready.
 
+Use **Refresh 5 More** in the sidebar to fetch another batch of unseen recommendations. Difficulty badges (`Easy` / `Moderate` / `Challenging`) and GSAT L4–6 counts help you choose suitable articles.
+
 On Debian/Ubuntu Linux, install Chinese fonts for WeasyPrint PDF output:
 ```bash
 sudo apt install fonts-noto-cjk
@@ -96,6 +102,20 @@ Both interfaces retain and display unresolved validation warnings after the fina
 python -m pytest
 ```
 
+### Local Benchmark
+
+```bash
+python -m scripts.benchmark --count 5
+```
+
+Runs local Ollama generation and prints Markdown pass rates, average generation time, and article details. BBC RSS/article retrieval still requires internet access. Use `--urls URL [URL ...]` for specific articles, or `--category earth --count 5` for parseable RSS articles; `--vocab-count 10` and `--max-retries 3` control generation (the latter includes the first attempt). Timing excludes retrieval and difficulty scoring. Parse failures are skipped; generation errors count as failures. If the feed has too few parseable articles, the report uses the available total.
+
+#### Sample Benchmark Results (`gemma4:e4b`, 5 BBC Earth Articles)
+
+- **First-pass validation rate:** 80.0% (4/5)
+- **Final pass rate (with Evaluator-Optimizer retries):** **100.0% (5/5)**
+- **Average generation time:** **16.61s** per worksheet
+
 ## Data Source
 
 The GSAT vocabulary levels (`data/gsat_vocab.json`) are parsed from the official **CEEC 108-curriculum Senior High School English Reference Vocabulary List (大學入學考試中心《高中英文參考詞彙表》111學年度起適用)**. This dataset is used strictly for non-commercial educational purposes.
@@ -105,6 +125,12 @@ The GSAT vocabulary levels (`data/gsat_vocab.json`) are parsed from the official
 This tool is intended strictly for **personal study and non-commercial classroom preparation**.
 All fetched news articles, headlines, and images remain the copyright of the **BBC** (or their respective publishers). Users must not publicly distribute full articles or exported pages (including worksheets, PDFs, and Notion pages) without authorization from the relevant rights holders.
 
+
+## Roadmap
+
+- Expand question formats to match full GSAT exam sections (discourse structure 篇章結構, fill-in-the-blank context 文意選填, and mixed questions 混合題).
+- Add an optional second-pass LLM rubric critic to evaluate distractor quality and question ambiguity beyond deterministic quote checks.
+- Support additional export formats (DOCX / Google Docs).
 
 ## License
 
